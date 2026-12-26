@@ -45,3 +45,7 @@ Live at https://tokenvalley.space (Cloudflare Workers static assets, configured 
 ```bash
 npm run build && npx wrangler deploy
 ```
+
+## License
+
+The code is [MIT](LICENSE). It does not cover company names, logos (including everything in `src/logos/`) or mascots, which belong to their owners. The letter shapes in `src/glyphs.json` come from fonts that keep their own licenses.
