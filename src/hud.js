@@ -8,7 +8,8 @@ export const TOKEN = `<circle r="46" fill="#ffb11a" stroke="${INK}" stroke-width
 
 // the same letter outlines as the buildings in the city, seen from the front, with floors made of stacked slices
 const WALLS = [['#efe7d6', '#8fb0b8'], ['#e0785a', '#f3e6d2'], ['#efe7d6', '#c9a878'], ['#a9c9d0', '#f4f1e8'], ['#d9cfba', '#7f9aa6'], ['#e0785a', '#f3e6d2']]
-function logo() {
+export const coin = () => `<svg viewBox="-52 -76 104 128" aria-hidden="true">${TOKEN}</svg>`
+export function logo() {
   const DEEP = 27, words = [['TOKEN', 0, 0], ['VALLEY', 105, 1]], W = 396
   let halo = '', rows = ''
   words.forEach(([word, y, shift]) => {
@@ -35,20 +36,20 @@ const YEARS = [1971, 1993, 1998, 2003, 2008, 2015, 2020, 2022, 2023, 2024, 2025,
 const PAINT = ['#e8dfcb', '#c4694f', '#9fbfc8', '#f1ece0', '#cdb68f', '#7fa3b0']
 
 export function hud(firms) {
-  const $ = id => document.getElementById(id), lots = $('lots'), track = $('track'), coin = $('coin'), paved = $('paved'), sign = $('sign'), range = $('t')
-  document.querySelector('h1').innerHTML = logo(); coin.innerHTML = `<svg viewBox="-52 -76 104 128">${TOKEN}</svg>`
+  const $ = id => document.getElementById(id), lots = $('lots'), track = $('track'), ball = $('coin'), paved = $('paved'), sign = $('sign'), range = $('t')
+  document.querySelector('h1').innerHTML = logo(); ball.innerHTML = coin()
   const trees = [], hash = n => { const x = Math.sin(n * 91.7) * 4375.5; return x - Math.floor(x) }
   for (let n = 0; n < 62; n++) { const t = -.06 + n * 1.12 / 61 + (hash(n) - .5) * .008; trees.push({ t, e: el(lots, `tree${n % 2 ? ' odd' : ''}`, `left:${spot(t)};--s:${(.75 + hash(n + 50) * .5).toFixed(2)};--g:${['#5f9a45', '#6fae4e', '#4f8a45'][n % 3]}`) }) }
   const homes = firms.map((f, i) => ({ f, e: el(lots, 'home', `left:${spot(f.t)};--w:${{ 4: 17, 2: 13, 1: 10, .5: 8 }[f.p.plot]}px;--wall:${PAINT[(i * 7 + (i >> 2)) % 6]};z-index:${{ 4: 1, 2: 2, 1: 3, .5: 4 }[f.p.plot]}`) }))
   YEARS.forEach(y => { const b = el($('axis'), MAIN.includes(y) ? '' : 'minor', `left:${spot(y === 1971 ? 0 : timeAt(y))}`); b.textContent = y === 1971 ? y : `’${String(y).slice(2)}` })
-  let room = 1, last = 0; const place = () => coin.style.setProperty('--turn', `${last * room / 15}rad`)
+  let room = 1, last = 0; const place = () => ball.style.setProperty('--turn', `${last * room / 15}rad`)
   new ResizeObserver(() => { room = track.clientWidth - 2 * parseFloat(getComputedStyle(track).getPropertyValue('--pad')); place() }).observe(track)
 
   return {
     time(T) {
       const date = dateAt(T), year = Math.floor(date), x = spot(T); last = T
       range.value = T * 1000; range.setAttribute('aria-valuetext', year); $('year').textContent = year
-      sign.style.left = coin.style.left = paved.style.width = x; place()
+      sign.style.left = ball.style.left = paved.style.width = x; place()
       trees.forEach(({ t, e }) => e.classList.toggle('gone', t > 0 && t < Math.min(T, .97)))
       homes.forEach(({ f, e }) => { e.style.transform = `translate(-50%,${T >= f.t ? ((1 - tall(f.past.value(Math.max(date, dateAt(f.t))))) * TALL).toFixed(1) : TALL + 4}px)` })
     },

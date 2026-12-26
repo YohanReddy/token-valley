@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import GLYPHS from './glyphs.json'
+import { breathe } from './boot.js'
 
 export const TAU = Math.PI * 2
 export function rng(seed) {
@@ -19,7 +20,7 @@ const SCALE = [5, 4, 1.7, 3.2, 1.1, 9, 9, 2.4, 1.3, 5, 1, 1.7, 1.4, 1.5, 1.5, 6,
 const ROUGH = [.78, .1, .92, .88, .5, .96, .93, .9, .75, .9, .6, .2, .55, .45, .95, .12, .16, .3]
 const METAL = [0, .15, 0, 0, .15, 0, 0, 0, 0, 0, 0, .3, .2, .2, 0, .1, .25, .75]
 
-function paintLayers() {
+async function paintLayers() {
   const r = rng(77), data = new Uint8Array(S * S * 4 * NAMES.length)
   const cv = document.createElement('canvas'), mk = document.createElement('canvas'); cv.width = cv.height = mk.width = mk.height = S
   const c = cv.getContext('2d', { willReadFrequently: true }), m = mk.getContext('2d', { willReadFrequently: true })
@@ -55,15 +56,16 @@ function paintLayers() {
     water() { box(c, g(225), 0, 0, S, S); blot(60, 170, 255, .4, 80); c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = 3; for (let i = 0; i < 40; i++) { const x = r() * S, y = r() * S; c.beginPath(); c.arc(x, y, 14 + r() * 26, 0, 2.2); c.stroke() } },
     metal() { box(c, g(236), 0, 0, S, S); for (let i = 0; i < 300; i++) box(c, `rgba(${r() < .5 ? '0,0,0' : '255,255,255'},${r() * .1})`, 0, r() * S, S, 1 + r() * 3); blot(14, 190, 255, .3, 130); for (let i = 0; i < 2; i++) box(c, 'rgba(60,60,60,.4)', 0, i * S / 2, S, 3) },
   }
-  NAMES.forEach((n, l) => {
+  for (const [l, n] of NAMES.entries()) {
+    await breathe(.05 + .2 * l / NAMES.length)
     m.globalAlpha = 1; box(m, '#000', 0, 0, S, S); c.globalAlpha = 1; draw[n](); const a = c.getImageData(0, 0, S, S).data, b = m.getImageData(0, 0, S, S).data, o = l * S * S * 4
     // canvas rows run down, texture rows run up
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const i = (y * S + x) * 4, j = o + ((S - 1 - y) * S + x) * 4; data[j] = a[i]; data[j + 1] = a[i + 1]; data[j + 2] = a[i + 2]; data[j + 3] = b[i] }
-  })
+  }
   const t = new THREE.DataArrayTexture(data, S, S, NAMES.length); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true
   return t
 }
-export const shared = { uTex: { value: paintLayers() }, uNight: { value: 0 }, uGlow: { value: .12 } }
+export const shared = { uTex: { value: await paintLayers() }, uNight: { value: 0 }, uGlow: { value: .12 } }
 const arr = a => `float[${a.length}](${a.map(v => v.toFixed(3)).join()})`
 // hooks: { head, vert } lets the land, the title and the yards add their own vertex or clip behaviour
 export function uber(hook, params) {

@@ -27,9 +27,12 @@ Company names, logos and mascots belong to their owners. They are used here for 
 - `src/music.js` – the theme: an original tune whose arrangement follows the timeline, tape-stopping at each crash. Played live, no audio files
 - `src/hud.js` – the sticker logo and the timeline, a strip of valley that gets built as you drag
 - `src/audio.js` – sound effects and the Sound button
+- `src/boot.js` – the loading screen. `vite.config.js` puts it ahead of the fonts and the program in the built file, so it shows within the first 11 KB
 
 ## Good to know
-- Gags found, the startup's name and its floors are kept in the browser (`localStorage`, key `tokenvalley`). Returning visitors skip the intro. Clear that key to see it again
+- Gags found, the startup's name and its floors are kept in the browser (`localStorage`, key `tokenvalley`). Returning visitors skip the Start screen and the intro. Clear that key to see them again
+- Sound is on by default, but browsers only allow it after a click: the Start button on a first visit, the first click or key after that
+- `H` hides the controls. Stop motion is off until someone turns it on
 - The startup lot opens an X message to @yohannreddy. The account number is `DM` in `src/main.js`
 
 ## Status lines

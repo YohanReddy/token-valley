@@ -18,6 +18,8 @@ export const audio = {
     }
     on = !on; ac.resume(); master.gain.setTargetAtTime(on ? .7 : 0, ac.currentTime, .04); if (on) music.restart(ac.currentTime + .08); return on
   },
+  // browsers only allow sound after a click, a tap or a key. Call from one of those; says whether it worked yet
+  wake() { if (on) ac.resume(); else audio.toggle(); return ac.state === 'running' },
   tick(date, dark) { if (!on || ac.state !== 'running') return; if (dark !== wasDark) music.night(wasDark = dark, ac.currentTime); music.tick(date, ac.currentTime) },
   pop(i = 0) { pluck(hz(scale[i % 10] + 12), 0, .12, 'square', .09); pluck(hz(scale[(i + 2) % 10]), .05, .12) },
   riff() { for (let i = 0; i < 11; i++) pluck(hz(scale[(i * 3) % 10] + 12), i * .08, .1, 'sawtooth', .22) },

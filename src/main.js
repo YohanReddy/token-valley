@@ -1,4 +1,5 @@
 import '@fontsource-variable/bricolage-grotesque'
+import { step, breathe } from './boot.js'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
@@ -26,14 +27,13 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
 const saved = (() => { try { return JSON.parse(localStorage.getItem('tokenvalley')) || {} } catch { return {} } })()
 const keep = o => { Object.assign(saved, o); try { localStorage.setItem('tokenvalley', JSON.stringify(saved)) } catch { /* fine */ } }
 await Promise.race([document.fonts.load('700 40px "Bricolage Grotesque Variable"'), new Promise(r => setTimeout(r, 2500))])
-// let the page draw once before the heavy lifting starts
-await new Promise(r => { requestAnimationFrame(() => setTimeout(r)); setTimeout(r, 200) })
+await step(.26, 'Planting the orchards…')
 
 // ---------- renderer
 const canvas = $('c')
 let renderer
 try { renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' }) }
-catch (e) { $('era').textContent = 'This needs WebGL. Turn on hardware acceleration in your browser and reload.'; throw e }
+catch (e) { $('loadmsg').textContent = 'This needs WebGL. Turn on hardware acceleration in your browser and reload.'; throw e }
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap
 renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 1
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(12, 1, 30, 1600)
@@ -55,7 +55,7 @@ const tx = tilt('vec2(1.,0.)'), ty = tilt('vec2(0.,1.)'); composer.addPass(tx); 
 const HOME_D = 330
 let fit = 1, far = 1
 // Four levels of finish. Phones start on the second; anything that cannot keep up moves down until it can.
-const TIERS = [{ res: 1, shadow: 4096, aa: 4, hz: 30 }, { res: .87, shadow: 2048, aa: 4, hz: 30 }, { res: .75, shadow: 2048, aa: 2, hz: 12, flat: true }, { res: .6, shadow: 1024, aa: 0, hz: 6, flat: true, bare: true }]
+const TIERS = [{ res: 1, shadow: 4096, aa: 4, hz: 30, sim: 0 }, { res: .87, shadow: 2048, aa: 4, hz: 30, sim: 0 }, { res: .75, shadow: 2048, aa: 2, hz: 15, sim: 1 / 30, flat: true }, { res: .6, shadow: 1024, aa: 0, hz: 8, sim: 1 / 24, flat: true, bare: true }]
 const BEST = matchMedia('(pointer: coarse)').matches ? 1 : 0
 let tier = BEST
 function finish(n) {
@@ -84,7 +84,7 @@ function resize() {
 finish(BEST); addEventListener('resize', () => { resize(); if (!focus && !intro) fly(home()) })
 
 // ---------- world
-const town = buildCity(scene); const belt = buildBelt(scene), { line, train } = buildRail(scene), street = furniture(scene); const title = buildTitle(scene, (x, z, h) => crane(scene, x, z, h)); const gates = gateways(); scene.add(gates)
+const town = buildCity(scene); await breathe(.32); const belt = buildBelt(scene), { line, train } = buildRail(scene), street = furniture(scene); await step(.38, 'Raising the letters…'); const title = buildTitle(scene, (x, z, h) => crane(scene, x, z, h)); const gates = gateways(); scene.add(gates); await step(.45, 'Moving the companies in…')
 const COMPANIES = [...GIANTS, ...LABS, ...DEVS].sort((a, b) => a.year - b.year)
 // companies founded in the same year arrive one after another within it
 const N = COMPANIES.length, born = COMPANIES.map((c, i) => { const y = Math.floor(c.year), same = COMPANIES.filter(q => Math.floor(q.year) === y); return y + (c.id === 'yours' ? .7 : .05 + .85 * same.indexOf(c) / same.length) })
@@ -114,14 +114,17 @@ function footprint(o) {
   o.traverse(m => { const a = m.geometry?.attributes.position; if (!a || m.isInstancedMesh || m.material.transparent) return; for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld); if (v.y < 1.6) { b[0] = Math.min(b[0], v.x); b[1] = Math.min(b[1], v.z); b[2] = Math.max(b[2], v.x); b[3] = Math.max(b[3], v.z) } } })
   return b
 }
-const firms = COMPANIES.map((c, i) => {
+const firms = []
+for (const [i, c] of COMPANIES.entries()) {
+  await breathe(.45 + .4 * i / N)
   const o = c.make(ctx), p = plotOf(c.id), land = landOf(p, footprint(o.group)), yard = campus(i, c.id, p, land), g = new THREE.Group(), body = o.group, top = c.h * p.s
   g.position.set(p.x, .02, p.z); g.add(yard.group); body.scale.setScalar(p.s); body.position.set(p.at[0], .15, p.at[1])
   g.add(body)
   const tall = p.plot >= 2 ? 5 : top, hit = new THREE.Mesh(new THREE.BoxGeometry(p.w, tall, p.d), new THREE.MeshBasicMaterial({ visible: false })); hit.userData.i = i; g.add(hit)
   g.visible = false; scene.add(g)
-  return { ...c, tick: (dt, t) => { o.tick(dt, t); yard.tick(t) }, act: o.act, h: top, top, p, o, group: g, spot: new THREE.Vector3(p.x + body.position.x, top, p.z + body.position.z), hit, tall, land, yard, body, past: history(c.id, born[i], p.value, p.plot), t: timeAt(born[i]), u: -1, goal: 0, rect: [0, 0, 0, 0], s: 0, v: 0, on: false, hop: 0, found: false }
-})
+  firms.push({ ...c, tick: (dt, t) => { o.tick(dt, t); yard.tick(t) }, act: o.act, h: top, top, p, o, group: g, spot: new THREE.Vector3(p.x + body.position.x, top, p.z + body.position.z), hit, tall, land, yard, body, past: history(c.id, born[i], p.value, p.plot), t: timeAt(born[i]), u: -1, goal: 0, rect: [0, 0, 0, 0], s: 0, v: 0, on: false, hop: 0, found: false })
+}
+await step(.86, 'Letting the traffic out…')
 
 // apricot orchard: rows of trees that lose the argument with real estate
 const tree = PT.tree(new Kit(6), 0, 0, 1, 0, '#6ba53f'); for (let i = 0; i < 9; i++) tree.ball(.1, '#ff9a2e', Math.cos(i * 2.4) * .82, .95 + (i % 4) * .28, Math.sin(i * 2.4) * .82, { detail: 0 })
@@ -206,7 +209,7 @@ const heli = new Kit(1).ball(.8, '#23272a', 0, 0, 0).box(2.2, .25, .25, '#23272a
 
 // ---------- state
 const back = calm || !!saved.seen // returning visitors land in the present
-let T = 0, target = 0, shown = -1, intro = !back, introT = 0, birth = 0, focus = null, night = 0, nightTo = 0, stopMotion = !calm, simT = 0, acc = 1 / 12, shade = 1, surge = 0, cam = null, hover = null
+let T = 0, target = 0, shown = -1, intro = !back, introT = 0, birth = 0, focus = null, night = 0, nightTo = 0, stopMotion = !!saved.stop, waiting = true, simT = 0, acc = 1 / 12, shade = 1, surge = 0, cam = null, hover = null
 // built for a paper nobody read, idle for five years
 const BELT_UP = timeAt(2017), BELT_ON = timeAt(2022.92), BELT_FULL = timeAt(2026)
 const ERAS = [[1971, 'Apricot orchards, as far as you can see. The land is worth what the fruit is worth.'], [1975, 'Two hobby projects move in. The farmers are not worried.'], [1993, 'Someone plants a graphics card.'], [1998, 'Search engines, stock options, parking lots.'], [2000.3, 'The bubble pops. The apricots come back.'], [2003, 'Everyone is moving fast. Things are breaking.'], [2008.3, 'Banks fall over. Campuses hand back the good lawn.'], [2010, 'Everything is an API. The orchard is parking.'], [2015, 'A small research non-profit moves in.'], [2017, 'Somebody publishes a paper about attention. Nobody pays any.'], [2021, 'A few people leave to worry about it professionally.'], [2022, 'Interest rates go up. Campuses shrink. The trees get a year off.'], [2022.92, 'The conveyor belt switches on.'], [2023, 'Every company is an AI company. Some of them already were.'], [2024, 'The engineers are now also software.'], [2026.6, 'One lot left. It could be yours.']].map(([y, s]) => [timeAt(y), s]).concat([[.95, matchMedia('(pointer: coarse)').matches ? 'Tap a building. Drag to move, pinch to zoom, twist to turn.' : 'Click a building. Drag to move, scroll to zoom, right-drag to turn.']])
@@ -247,12 +250,23 @@ $('act').onclick = () => act(focus); $('next').onclick = () => visit(1); $('clos
 $('t').oninput = e => { const was = intro; endIntro(); if (was) fly(home()); target = e.target.value / 1000 }
 $('play').onclick = () => { if (intro) return skip(); if (performance.now() - skipped < 700) return /* a double click on Skip */; focus = null; props.focus(null); $('card').hidden = true; document.body.classList.remove('open'); cam = null; T = target = 0; introT = 0; setIntro(true) }
 $('night').onclick = e => { nightTo = 1 - nightTo; e.currentTarget.setAttribute('aria-pressed', !!nightTo); document.body.classList.toggle('night', !!nightTo) }
-$('stop').onclick = e => { stopMotion = !stopMotion; e.currentTarget.setAttribute('aria-pressed', stopMotion) }; $('stop').setAttribute('aria-pressed', stopMotion)
-$('sound').onclick = e => e.currentTarget.setAttribute('aria-pressed', audio.toggle())
+$('stop').onclick = e => { stopMotion = !stopMotion; e.currentTarget.setAttribute('aria-pressed', stopMotion); keep({ stop: stopMotion }) }; $('stop').setAttribute('aria-pressed', stopMotion)
+$('sound').onclick = e => { const on = audio.toggle(); e.currentTarget.setAttribute('aria-pressed', on); keep({ sound: on }) }
+// sound is on unless they turned it off, but it has to wait for the first click, tap or key
+function wakeSound() { const done = audio.wake(); $('sound').setAttribute('aria-pressed', true); return done }
+function armSound() {
+  const kinds = ['pointerup', 'keydown'], off = () => kinds.forEach(k => removeEventListener(k, go, true))
+  const go = e => { if (e.target.closest?.('#sound')) return off(); wakeSound(); setTimeout(() => { if (audio.wake()) off() }, 150) }
+  kinds.forEach(k => addEventListener(k, go, true))
+}
+// just the city: buildings still do their thing when clicked, without a card
+let clean = false
+function setClean(on) { if (on) close(); clean = on; document.body.classList.toggle('clean', on); $('show').hidden = !on; (on ? $('show') : $('hide')).focus({ preventScroll: true }) }
+$('hide').onclick = () => setClean(true); $('show').onclick = () => setClean(false)
 const DM = '1415181839241785349' // @yohannreddy's account number, which X's compose link needs
 function christen() { const n = $('startup').value.trim(); firms.at(-1).o.name(n); $('dm').href = `https://x.com/messages/compose?recipient_id=${DM}&text=${encodeURIComponent(`Hi Yohan! I'd like to add ${n || 'my startup'} to Token Valley.\n\nWebsite: \nWhat it does: `)}`; return n }
 $('startup').oninput = () => { const n = christen(); $('name').textContent = n || 'Your startup'; keep({ name: n }) }
-addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') visit(1); else if (e.key === 'ArrowLeft') visit(-1); else if (e.key === 'Escape') intro ? skip() : close(); else if ((e.key === 'Enter' || e.key === ' ') && focus !== null && e.target === canvas) { e.preventDefault(); act(focus) } })
+addEventListener('keydown', e => { if (waiting || e.target.tagName === 'INPUT') return; if (e.key.toLowerCase() === 'h' && !e.metaKey && !e.ctrlKey && !e.altKey) return setClean(!clean); if (clean) { if (e.key === 'Escape') setClean(false); return } if (e.key === 'ArrowRight') visit(1); else if (e.key === 'ArrowLeft') visit(-1); else if (e.key === 'Escape') intro ? skip() : close(); else if ((e.key === 'Enter' || e.key === ' ') && focus !== null && e.target === canvas) { e.preventDefault(); act(focus) } })
 const props = hud(firms)
 // pick up where they left off
 if (Array.isArray(saved.found)) firms.forEach(f => { f.found = saved.found.includes(f.id) })
@@ -272,7 +286,7 @@ canvas.addEventListener('pointerup', e => {
   if (intro) return skip()
   const h = pick(e); if (!h) return close()
   if (h.dam) { surge = 4; audio.whoosh(); return }
-  if (focus !== h.i) open(h.i); act(h.i)
+  if (clean) return act(h.i); if (focus !== h.i) open(h.i); act(h.i)
 })
 
 // ---------- simulation (runs at 12 fps when stop motion is on; the camera stays smooth)
@@ -343,7 +357,7 @@ function frame() {
   const now = performance.now(), raw = (now - last) / 1000, dt = Math.min(raw, .1)
   last = now; pace(raw); shade += raw; audio.tick(dateAt(T), nightTo); scene.fog.near = 1200 * fit; scene.fog.far = 2600 * fit
   if (intro) {
-    introT += dt / INTRO; target = clamp(introT * 1.06); controls.enabled = false
+    if (!waiting) introT += dt / INTRO; target = clamp(introT * 1.06); controls.enabled = false
     const u = clamp(introT); let i = path.findIndex(p => p[0] >= u); i = Math.max(1, i); const a = path[i - 1], b = path[i], k = ease((u - a[0]) / (b[0] - a[0])), h = home(), at = q => q[2] ? new THREE.Vector3(...q[2]) : h.t
     controls.target.lerpVectors(at(a), at(b), k); camera.position.copy(ISO).multiplyScalar(lerp(a[1] || HOME_D, b[1] || HOME_D, k) * far).add(controls.target); camera.lookAt(controls.target); if (introT >= 1) { target = 1; endIntro() }
   } else {
@@ -352,10 +366,19 @@ function frame() {
     // panning stops well before the last block; the offset moves with it, so the angle never jumps
     if (!cam) { const c = controls.target, room = Math.max(0, 400 - camera.position.distanceTo(c)) * .2, x = clamp(c.x, -92 - room, 88 + room), z = clamp(c.z, -58 - room, 78 + room); camera.position.x += x - c.x; camera.position.z += z - c.z; camera.position.y -= c.y * (focus === null ? 1 : 0); c.set(x, focus === null ? 0 : c.y, z) }
   }
-  acc += dt; const st = stopMotion ? 1 / 12 : 0; if (acc >= st) { simT += acc; sim(acc, simT); acc = 0; if (shade > 1 / TIERS[tier].hz - .004) { shade = 0; renderer.shadowMap.needsUpdate = true } } else look()
+  acc += dt; const st = stopMotion ? 1 / 12 : TIERS[tier].sim; if (acc >= st) { simT += acc; sim(acc, simT); acc = 0; if (shade > 1 / TIERS[tier].hz - .004) { shade = 0; renderer.shadowMap.needsUpdate = true } } else look()
   if (night !== nightTo) night = calm ? nightTo : clamp(night + Math.sign(nightTo - night) * dt * 1.2); if (night !== nightWas) { nightWas = night; light() }
   if (hover !== null && firms[hover].on && focus !== hover) { const f = firms[hover]; v3.copy(f.spot); v3.y += 2; v3.project(camera); label.hidden = false; label.textContent = f.id === 'yours' ? $('startup').value.trim() || f.name : `${f.name}, ${priced(f)}`; label.style.transform = `translate(${(v3.x * .5 + .5) * innerWidth}px,${(.5 - v3.y * .5) * innerHeight}px) translate(-50%,-100%)` } else label.hidden = true
   composer.render()
 }
-renderer.setAnimationLoop(frame)
+// ---------- opening: compile and draw everything once behind the loading screen, then let people in
+await step(.93, 'Switching on the lights…'); try { await renderer.compileAsync(scene, camera) } catch { /* it compiles on first use instead */ }
+await step(.97); frame(); await step(1); last = performance.now(); renderer.setAnimationLoop(frame)
+function enter() { waiting = false; document.body.classList.remove('loading'); $('load').classList.add('ready', 'gone'); setTimeout(() => { $('load').hidden = true }, 400) }
+if (saved.seen) { enter(); if (saved.sound !== false) armSound() }
+else {
+  $('load').classList.add('ready'); $('lane').hidden = $('loadmsg').hidden = true; $('ready').hidden = false; $('start').focus({ focusVisible: false })
+  $('start').onclick = () => { if (!waiting) return; keep({ sound: true }); wakeSound(); enter() }
+  $('quiet').onclick = () => { if (!waiting) return; keep({ sound: false }); enter() }
+}
 if (import.meta.env.DEV) window.valley = { firms, open, act, close, renderer, camera, controls, jump(t) { endIntro(); cam = null; T = target = t; const h = home(); camera.position.copy(h.p); controls.target.copy(h.t); for (let i = 0; i < 40; i++) { simT += .05; sim(.05, simT) } }, step(n = 40) { for (let i = 0; i < n; i++) { simT += .05; sim(.05, simT) } renderer.shadowMap.needsUpdate = true; composer.render() }, look(x, z, d = 90, y = 2) { endIntro(); cam = null; controls.target.set(x, y, z); camera.position.copy(ISO).multiplyScalar(d).add(controls.target); renderer.shadowMap.needsUpdate = true }, scene, sun, sky, ao, composer, frame, finish, get tier() { return tier } }
