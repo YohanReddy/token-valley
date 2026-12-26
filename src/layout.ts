@@ -10,7 +10,7 @@ const L: Record<string, number[]> = {
   palantir: [502, 1, -36, -50], databricks: [236, 1, -56, -50], stripe: [159, 1, -96, -30], waymo: [126, 1, -56, -30], deepseek: [90, 1, 116, 30], cognition: [78, 1, -76, 70], cursor: [60, 1, -76, 30],
   cerebras: [32, 1, 76, -30], figure: [39, 1, 96, 30], perplexity: [21.2, 1, -36, -30], ssi: [30, 1, -16, 30], sierra: [15.8, 1, -56, -70], mistral: [24, 1, -116, -10], coreweave: [32, 1, 56, -50],
   scale: [29, .5, 60.1, -30], elevenlabs: [22, .5, 20.1, 70], physical: [20.6, .5, 91.9, 50], harvey: [15.5, .5, -40.1, -70], lovable: [13.3, .5, -31.9, 70], supabase: [10.5, .5, -11.9, 70],
-  huggingface: [13, .5, 51.9, -30], yc: [5, .5, 11.9, 50], thinking: [12, .5, -20.1, 50], github: [7.5, .5, -51.9, 70], vercel: [9.3, .5, -20.1, 70], replit: [9, .5, -40.1, 70], midjourney: [10, .5, 31.9, 70], runway: [5.3, .5, 40.1, 70],
+  huggingface: [13, .5, 51.9, -30], yc: [5, .5, 11.9, 50], mintlify: [.5, .5, 20.1, 50], thinking: [12, .5, -20.1, 50], github: [7.5, .5, -51.9, 70], vercel: [9.3, .5, -20.1, 70], replit: [9, .5, -40.1, 70], midjourney: [10, .5, 31.9, 70], runway: [5.3, .5, 40.1, 70],
   cloudflare: [142, 1, -76, 50], datadog: [71, 1, -96, 70], figma: [7.6, 1, -96, 50],
   gitlab: [8.8, .5, -60.1, 70], neon: [1, .5, -11.9, 90], postman: [5.6, .5, -20.1, 90], notion: [11, .5, -31.9, 90], linear: [2.5, .5, -40.1, 90], docker: [2.1, .5, -51.9, 90], sentry: [3, .5, -60.1, 90],
   langchain: [3, .5, -71.9, 90], warp: [.29, .5, -80.1, 90], bolt: [.7, .5, -91.9, 90], resend: [.1, .5, -100.1, 90],
@@ -29,7 +29,7 @@ export const DISTRICTS: District[] = [
   { name: 'Studio Corner', sub: 'Quiet please, generating', tint: '#f2a3b5', ids: ['apple', 'midjourney', 'runway', 'elevenlabs'], signs: [[26, 65]] },
   { name: 'Robot Row', sub: 'Pedestrians optional', tint: '#ef9079', ids: ['tesla', 'figure', 'physical'], signs: [[86, 26]] },
   { name: 'Enterprise Park', sub: 'Contact sales to enter', tint: '#dcb98c', ids: ['amazon', 'palantir', 'databricks', 'stripe', 'harvey', 'sierra'], signs: [[-66, -33]] },
-  { name: 'Startup Corner', sub: 'Rent due Friday', tint: '#f4a259', ids: ['yours', 'yc'], signs: [[26, 47]] },
+  { name: 'Startup Corner', sub: 'Rent due Friday', tint: '#f4a259', ids: ['yours', 'yc', 'mintlify'], signs: [[26, 47]] },
   { name: 'Inference Row', sub: 'Tokens while you wait', tint: '#c3a0f0', ids: ['fireworks', 'baseten', 'together'], signs: [[66, 65]] },
   { name: 'Out of Town', sub: 'Still in the group chat', tint: '#e6dfcb', ids: ['mistral', 'deepseek', 'polymarket'], signs: [[-106, -6], [106, 34]] },
 ]

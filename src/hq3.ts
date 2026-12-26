@@ -79,6 +79,16 @@ function resend(ctx: Ctx): Building {
   const gun = sub(g, k => k.cyl(.55, .75, 3.2, '#17181c', 0, 0, 0, { seg: 18 }).cyl(.66, .66, .3, '#f4f3ef', 0, 2.9, 0, { seg: 18 })), mail = [...Array(9)].map(() => sub(g, k => k.box(.9, .56, .06, '#ffffff', 0, 0, 0).plate([[-.45, .56], [.45, .56], [0, .2]], .03, '#d9d9d6', 0, 0, .04))), v = kick(3), A = ['Delivered', 'Opened', 'In spam', 'Unsubscribed']; gun.position.set(3.8, .6, 0); gun.rotation.z = -.35; sub(g, k => k.cyl(1, 1.1, .7, '#5a5d66', 3.8, 0, 0)); let n = 0; const s = put(g, sign('Delivered', 3.2, .8, { bg: '#0c0c0d', fg: '#ffffff' }), -1, .5, 3.4)
   return { group: g, tick(dt, t) { const e = 1 - v.step(dt), b = e < 1 ? Math.max(0, Math.sin(e * 40)) * (1 - e) : 0; gun.scale.y = 1 - b * .3; mail.forEach((m, i) => { const q = clamp(e * 1.9 - i * .1); m.visible = e < 1 && q > 0 && q < 1; m.position.set(5 + q * 2, 3.6 + Math.sin(q * Math.PI * .8) * 8, (i - 4) * q); m.rotation.set(q * 7, 0, q * 4) }) }, act() { v.go(); s.userData.set(A[++n % 4]); ctx.whoosh() } }
 }
+function mintlify(ctx: Ctx): Building {
+  const G = '#18e299', D = '#0c8c5e', g = base(215, k => { k.mass(rect(9, 5.6, 0, -.9), 0, 3.4, { floors: 3, c: '#f3faf6', glass: '#9fd8c0', bay: 1, mull: D, slab: .2, roof: '#cfe6da' }); crown(k, 'mintlify', 'Mintlify', 5.8, 1.3, '#ffffff', '#0c1f17', -1.2, 3.5, 1.5, { mc: '#12c281' }); P.door(k, 0, 1.95, 1.8, 1.3, '#f3faf6', 0); k.box(3.4, .5, 2.6, '#dfeee6', 2.3, 3.4, -1.9) })
+  // the manual on the roof: open, tilted so the street can read it, and it turns its own pages
+  const book = new THREE.Group(); book.position.set(2.3, 4.5, -1.7); book.rotation.x = .62; g.add(book)
+  const text = (k: Kit, x: number, y: number) => { k.box(1.1, .03, .2, D, x - .3, y, -1.1); for (let i = 0; i < 5; i++) k.box(i % 3 === 2 ? 1.1 : 1.7, .03, .09, '#9db3a8', x - (i % 3 === 2 ? .3 : 0), y, -.7 + i * .38) }
+  sub(book, k => { for (const s of [-1, 1]) { k.box(2.5, .12, 3.2, D, s * 1.27, 0, 0).box(2.3, .2, 3, '#fffdf6', s * 1.18, .12, 0); text(k, s * 1.2, .32) } k.box(.2, .16, 3.2, G, 0, -.02, 0) })
+  const pages = [...Array(4)].map(() => sub(book, k => { k.box(2.2, .025, 2.9, '#fffdf6', 1.12, 0, 0); text(k, 1.2, .025) }, 0, .36, 0)), s = put(g, sign('Docs: up to date', 4, .8, { bg: '#0c1f17', fg: G }), -.6, .5, 3.2), v = kick(2.4)
+  const A = ['Docs: up to date', 'Read by: agents', 'Read by: nobody', 'Docs: out of date']; let n = 0
+  return { group: g, tick(dt, t) { const e = v.step(dt), q = 1 - e; pages.forEach((m, i) => { const f = e ? ease(clamp(q * 2.2 - i * .3)) : i ? 0 : ease(clamp((t % 5) - 4)); m.rotation.z = f * Math.PI; m.visible = f > 0 && f < 1 }) }, act() { v.go(); s.userData.set(A[++n % 4]); ctx.burst(g, 2.3, 5.5, -1, 26, [G, D, '#ffffff']) } }
+}
 function bolt(ctx: Ctx): Building {
   const g = base(213, k => { k.mass(rect(9, 5.4, 0, -1), 0, 2.8, { floors: 2, c: '#f7f7f4', glass: '#a9c4ea', bay: 1.1, mull: '#1488fc' }); crown(k, null, 'bolt.new', 5, 1.3, '#0b0b0c', '#ffffff', -1.8, 2.9, 1.2) })
   const z = sub(g, k => k.logo('stackblitz', 3.4, .6, '#1488fc', 0, 0, -.3), 2.6, 3, -1), fl = [...Array(4)].map((_, i) => sub(g, k => k.mass(rect(3.4, 2.6), 0, 1.1, { floors: 1, c: '#f7f7f4', glass: '#a9c4ea', bay: 1, para: .08 }), -2.4, 2.86 + i * 1.16, -1.8)), v = kick(2.2)
@@ -122,6 +132,7 @@ export const DEVS = [
   c('warp', 'Warp', 2020.5, warp, 5, 'A terminal that talks back, usually with good reason.', 'Run a command', 'Private. Reported near $290M, 2023.'),
   c('polymarket', 'Polymarket', 2020.6, polymarket, 7, 'You can bet on every other building on this map. Somebody has.', 'Move the odds', 'Private. Reported at $21B, September 2026.'),
   c('neon', 'Neon', 2021.2, neon, 5, 'Turns itself off when nobody is looking. Supabase is right across the street.', 'Wake it up', 'Bought by Databricks for about $1B, 2025.'),
+  c('mintlify', 'Mintlify', 2022.1, mintlify, 7, 'The docs write themselves now. Most of the readers are software too.', 'Update the docs', 'Private. Valued at $500M, April 2026.'),
   c('together', 'Together AI', 2022.5, together, 7, 'Open models, shared warmly. The GPUs are also shared warmly.', 'Come together', 'Private. Valued at $8.3B, July 2026.'),
   c('fireworks', 'Fireworks AI', 2022.6, fireworks, 8, 'Every token is a small celebration. So is every invoice.', 'Light the fuse', 'Private. Valued at $17.5B, July 2026. Reported to be raising higher.'),
   c('langchain', 'LangChain', 2023.2, langchain, 6, 'Several small buildings, chained together. One link is always a bit loose.', 'Pull the chain', 'Private. Valued at $3B, November 2026.'),

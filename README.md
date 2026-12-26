@@ -2,7 +2,7 @@
 
 An interactive miniature of the AI boom. Scrub from the 1971 apricot orchards to 2026, click buildings, start your own company.
 
-It is an original piece: its own title, layout, models, palette and sound. All geometry is generated in code; there are no downloaded 3D models or textures.
+Inspired by [Han Wang's remake of the *Silicon Valley* intro for 2026](https://x.com/handotdev/status/2136137381220917262). This one is a separate, playable build with its own title, layout, models, palette and sound. All geometry is generated in code; there are no downloaded 3D models or textures.
 
 Company names, logos and mascots belong to their owners. They are used here for commentary and satire, and nobody shown is affiliated with or endorses this project.
 
