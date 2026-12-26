@@ -12,6 +12,7 @@ const L = {
   cloudflare: [142, 1, -76, 50], datadog: [71, 1, -96, 70], figma: [7.6, 1, -96, 50],
   gitlab: [8.8, .5, -60.1, 70], neon: [1, .5, -11.9, 90], postman: [5.6, .5, -20.1, 90], notion: [11, .5, -31.9, 90], linear: [2.5, .5, -40.1, 90], docker: [2.1, .5, -51.9, 90], sentry: [3, .5, -60.1, 90],
   langchain: [3, .5, -71.9, 90], warp: [.29, .5, -80.1, 90], bolt: [.7, .5, -91.9, 90], resend: [.1, .5, -100.1, 90],
+  polymarket: [21, 1, 96, -10], fireworks: [17.5, .5, 51.9, 70], baseten: [30, .5, 60.1, 70], together: [8.3, .5, 71.9, 70],
   yours: [.01, 1, 16, 30],
 }
 // Districts: who owns, rivals or supplies whom decides who lives next door. `signs` are gateways over the street.
@@ -27,13 +28,13 @@ export const DISTRICTS = [
   { name: 'Robot Row', sub: 'Pedestrians optional', tint: '#ef9079', ids: ['tesla', 'figure', 'physical'], signs: [[86, 26]] },
   { name: 'Enterprise Park', sub: 'Contact sales to enter', tint: '#dcb98c', ids: ['amazon', 'palantir', 'databricks', 'stripe', 'harvey', 'sierra'], signs: [[-66, -33]] },
   { name: 'Startup Corner', sub: 'Rent due Friday', tint: '#f4a259', ids: ['yours', 'yc'], signs: [[26, 47]] },
-  { name: 'Out of Town', sub: 'Still in the group chat', tint: '#e6dfcb', ids: ['mistral', 'deepseek'], signs: [[-106, -6], [106, 34]] },
+  { name: 'Inference Row', sub: 'Tokens while you wait', tint: '#c3a0f0', ids: ['fireworks', 'baseten', 'together'], signs: [[66, 65]] },
+  { name: 'Out of Town', sub: 'Still in the group chat', tint: '#e6dfcb', ids: ['mistral', 'deepseek', 'polymarket'], signs: [[-106, -6], [106, 34]] },
 ]
-const GIANT = { apple: 2.2, nvidia: 2.1, google: 1.7, microsoft: 2 }
 export const plotOf = id => {
   const [value, plot, x, z] = L[id], w = plot === 4 ? 36 : plot === .5 ? 7.6 : 16, d = plot >= 2 ? 36 : 16
   // building scale is on a log curve; most of the difference between companies is land, not height
-  const s = plot === 4 ? GIANT[id] : plot === 2 ? 1.45 : plot === .5 ? .6 + .06 * Math.log10(value) : id === 'yours' ? .9 : .72 + .37 * Math.log10(value / 9)
+  const s = plot >= 2 ? 1 : plot === .5 ? .68 + .06 * Math.log10(value) : id === 'yours' ? 1.1 : .98 + .26 * Math.log10(value / 9)
   // buildings stand at the back of their land so the yard in front stays visible
   const at = plot === 4 ? [-7, -7] : plot === 2 ? [0, -9] : plot === .5 ? [0, -2.4] : [0, -2.2]
   return { id, value, plot, x, z, w, d, s, at, district: DISTRICTS.find(q => q.ids.includes(id)), label: { 4: 'four-block campus', 2: 'two-block campus', 1: 'one block', .5: 'half a block' }[plot] }

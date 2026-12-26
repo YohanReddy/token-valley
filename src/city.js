@@ -1,175 +1,241 @@
-// The flat street-grid city: roads, data centre, conveyor, city blocks, campuses and street furniture.
+// The street grid and everything the city itself owns: roads, lots, ordinary blocks, the letter buildings, the viaduct, signs and traffic.
 import * as THREE from 'three'
-import { Kit, rng, sign } from './world.js'
+import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
+import { Kit, LAYER, TAU, rng, sign, uber, rect, round, circle, clamp } from './kit.js'
+import * as P from './parts.js'
+import GLYPHS from './glyphs.json'
 import { DISTRICTS, inSuper } from './layout.js'
 
-export const P = 20                                   // block pitch: 16 of land, the rest road and pavement
-export const NS = [], EW = []                         // street centre lines
-for (let i = 0; i < 10; i++) NS.push(26 + i * P, -26 - i * P)
-for (let j = -9; j < 9; j++) EW.push(-20 + j * P)
-export const COLS = [16, 36, 56, 76, 96, 116, 136, 156, 176, 196].flatMap(x => [x, -x]), ROWS = []
-for (let j = -9; j < 9; j++) ROWS.push(-10 + j * P)
-export const DC = { z: -30, w: 37, d: 10, h: 17, face: -24.9 }
-export const inDC = (x, z) => Math.abs(x) < 20 && Math.abs(z - DC.z) < 6
+export const PITCH = 20                                // a block is 16 of land, the rest road and pavement
+export const NS = [], EW = []                          // street centre lines
+for (let i = 0; i < 9; i++) NS.push(26 + i * PITCH, -26 - i * PITCH)
+for (let j = -9; j < 9; j++) EW.push(-20 + j * PITCH)
+export const COLS = [16, 36, 56, 76, 96, 116, 136, 156, 176].flatMap(x => [x, -x]), ROWS = []
+for (let j = -8; j < 9; j++) ROWS.push(-10 + j * PITCH)
+// the lot the letters stand on: three blocks by two, straight across the head of the avenue
+export const SITE = [-24.25, -58.25, 44.25, -21.75], SITE_C = [10, -40]
+export const inSite = (x, z, m = 0) => x > SITE[0] - m && x < SITE[2] + m && z > SITE[1] - m && z < SITE[3] + m
+const { PAINT } = P, ROAD = '#45423f', AVE = 6.15
 
-export const KERB = '#cfccc4', PAINT = '#f1efe8', GRASS = '#74b343'
-const ROAD = '#3a3b43', PAVE = '#bdbab2'
+// ---------- lots: rounded slabs, one instance per lot and layer. The shader keeps the corner radius constant at any size.
+const LAYERS = [[.42, .02, PAINT, 'plain'], [.34, .026, ROAD, 'asphalt'], [0, .11, '#dcd8cd', 'conc'], [-.17, .121, '#bdb7aa', 'paver'], [-1.05, .131, P.GRASS, 'grass']]
+function slabGeo(color, layer) {
+  const n = 6, ring = [], pos = [], nor = [], cs = [], uvl = [], col = [], C = new THREE.Color(color), L = LAYER[layer]
+  ;[[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]].forEach(([a, b, q]) => { for (let i = 0; i <= n; i++) { const t = (q + i / n) * Math.PI / 2; ring.push([Math.cos(t), Math.sin(t), a, b]) } })
+  const v = (x, y, z, nx, ny, nz, a, b) => { pos.push(x, y, z); nor.push(nx, ny, nz); cs.push(a, b); uvl.push(0, 0, L); col.push(C.r, C.g, C.b) }
+  ring.forEach(([x, z, a, b], i) => { const [x2, z2, a2, b2] = ring[(i + 1) % ring.length]
+    v(0, 1, 0, 0, 1, 0, 0, 0); v(x2, 1, z2, 0, 1, 0, a2, b2); v(x, 1, z, 0, 1, 0, a, b)
+    for (const [p, y] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) p ? v(x2, y, z2, x2, 0, z2, a2, b2) : v(x, y, z, x, 0, z, a, b) })
+  const g = new THREE.BufferGeometry(), A = (k, d, s) => g.setAttribute(k, new THREE.Float32BufferAttribute(d, s)); A('position', pos, 3); A('normal', nor, 3); A('cs', cs, 2); A('uvl', uvl, 3); A('color', col, 3); return g
+}
+export class Lots {
+  constructor(scene, n, lift = 0, radius = 2) {
+    this.lift = lift; this.r = radius; this.m = LAYERS.map(([, , c, l]) => {
+      const g = slabGeo(c, l), dim = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); g.setAttribute('dim', dim)
+      const tile = { plain: 5, asphalt: 9, conc: 3.2, paver: 2.4, grass: 9 }[l], M = uber({ key: 'lot', uniforms: { uTile: { value: tile } }, head: 'attribute vec2 cs;attribute vec4 dim;uniform float uTile;\n', vert: `
+        {float r=min(dim.z,min(dim.x,dim.y));transformed=vec3(cs.x*(dim.x-r)+position.x*r,position.y*dim.w,cs.y*(dim.y-r)+position.z*r);vec4 w=instanceMatrix*vec4(transformed,1.);vUvA=(normal.y>.5?w.xz:vec2(w.x+w.z,w.y))/uTile;}` })
+      const m = new THREE.InstancedMesh(g, M, n); m.receiveShadow = true; m.castShadow = false; m.frustumCulled = false; for (let i = 0; i < n; i++) m.setMatrixAt(i, ZERO); scene.add(m); return m
+    })
+  }
+  // x0,z0,x1,z1; `on` picks layers, `y` sinks the whole slab
+  set(i, [x0, z0, x1, z1], y = 0, on = 31, r = this.r) {
+    this.m.forEach((m, j) => { const [out, h] = LAYERS[j]; if (!(on >> j & 1)) return m.setMatrixAt(i, ZERO); const hx = (x1 - x0) / 2 + out, hz = (z1 - z0) / 2 + out
+      if (hx < .05 || hz < .05) return m.setMatrixAt(i, ZERO); m.setMatrixAt(i, M4.makeTranslation((x0 + x1) / 2, y, (z0 + z1) / 2)); m.geometry.attributes.dim.setXYZW(i, hx, hz, Math.max(.2, r + out), h + this.lift) })
+  }
+  hide(i) { this.m.forEach(m => m.setMatrixAt(i, ZERO)) }
+  done() { this.m.forEach(m => { m.instanceMatrix.needsUpdate = true; m.geometry.attributes.dim.needsUpdate = true }) }
+}
+const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), M4 = new THREE.Matrix4()
 
 export function buildCity(scene) {
-  const k = new Kit(3), G = 1200
-  k.box(G, .1, G, '#67a53b', 0, -.16, 0)
-  const lane = (x, z, w, d) => k.box(w + 1.2, .06, d + 1.2, KERB, x, -.05, z)
-  // kerbs first, then asphalt a hair higher so junctions merge cleanly
-  const strips = [[0, 70, 11.6, 180], ...NS.map(x => [x, 0, 2.9, 600]), ...EW.map(z => [0, z, 600, 2.9])]
-  strips.forEach(([x, z, w, d]) => lane(x, z, w, d)); strips.forEach(([x, z, w, d], i) => k.box(w, .06, d, ROAD, x, -.035 + i * .0006, z))
-  k.box(3, .16, 177, GRASS, 0, 0, 71.5).box(3.3, .1, 177.2, KERB, 0, 0, 71.5)
-  for (const x of COLS) for (const z of ROWS) if (!inDC(x, z)) k.box(16.5, .1, 16.5, KERB, x, 0, z).box(16, .03, 16, GRASS, x, .09, z)
-  const y = .035
-  const nsAll = [...NS, -4.1, 4.1]
-  for (const x of nsAll) for (let z = -140; z < 140; z += 2) { if (EW.every(e => Math.abs(e - z) > 3.2) && !inDC(x, z) && !(Math.abs(x) < 5 && z < -19)) k.box(.09, .01, .7, PAINT, x, y, z) }
-  for (const z of EW) for (let x = -150; x < 150; x += 2) { if (Math.abs(x) > 8 && NS.every(e => Math.abs(e - x) > 3.2)) k.box(.7, .01, .09, PAINT, x, y, z) }
-  // zebra crossings, stop lines, manholes
-  for (const x of NS) for (const z of EW) if (Math.abs(x) < 110 && Math.abs(z) < 105) {
-    for (const s of [-1, 1]) { for (let i = -2; i <= 2; i++) k.box(.3, .012, .8, PAINT, x + i * .54, y, z + s * 2.15).box(.8, .012, .3, PAINT, x + s * 2.15, y, z + i * .54); k.box(1.25, .012, .13, PAINT, x + s * .7, y, z - s * -2.85) }
-    k.cyl(.2, .2, .012, '#55565e', x + .7, y, z + 4.6, { seg: 10 })
+  const k = new Kit(3)
+  k.box(1800, .1, 1800, '#7fa552', 0, -.2, 0, { t: 'grass' }).box(374, .1, 364, ROAD, 0, -.1, -10, { t: 'asphalt' })
+  const y = .006, dash = (x, z, w, d) => k.box(w, .008, d, PAINT, x, y, z), clear = (x, z) => !inSite(x, z, 1)
+  for (const x of NS) for (let z = -150; z < 130; z += 2) if (EW.every(e => Math.abs(e - z) > 4.6) && clear(x, z)) dash(x, z, .08, .85)
+  for (const s of [-1, 1]) for (let z = -18; z < 140; z += 2) if (EW.every(e => Math.abs(e - z) > 4.6)) dash(s * 3.8, z, .08, .85)
+  for (const z of EW) for (let x = -150; x < 151; x += 2) if (Math.abs(x) > 9 && NS.every(e => Math.abs(e - x) > 4.6) && clear(x, z)) dash(x, z, .85, .08)
+  // junctions: zebra crossings, stop lines, arrows, manholes
+  for (const x of NS) for (const z of EW) if (Math.abs(x) < 130 && Math.abs(z) < 125 && clear(x, z)) {
+    for (const s of [-1, 1]) {
+      for (let i = -3; i <= 3; i++) { if (clear(x, z + s * 4)) dash(x + i * .46, z + s * 3.45, .24, .85); if (clear(x + s * 4, z)) dash(x + s * 3.45, z + i * .46, .85, .24) }
+      dash(x - s * .82, z + s * 4.2, 1.4, .1).box(.1, .008, 1.4, PAINT, x + s * 4.2, y, z + s * .82)
+      k.at(x - s * .8, y, z + s * 6.2, s > 0 ? 0 : Math.PI, () => k.box(.09, .008, .8, PAINT, 0, 0, .2).slab([[-.24, -.15], [0, -.6], [.24, -.15]], .008, 0, PAINT))
+    }
+    k.cyl(.2, .2, .008, '#5d5e65', x + .7, y, z + 7.6, { seg: 12 })
   }
-  for (const z of EW) if (z > -18 && z < 110) for (const s of [-1, 1]) for (let i = 0; i < 7; i++) k.box(.32, .012, .8, PAINT, s * (2.2 + i * .6), y, z + 2.15).box(.32, .012, .8, PAINT, s * (2.2 + i * .6), y, z - 2.15)
-  const ground = k.build(); ground.children.forEach(m => m.castShadow = false); scene.add(ground)
+  for (const z of EW) if (z > -18 && z < 125) for (const s of [-1, 1]) for (let i = 0; i < 9; i++) dash(s * (2 + i * .46), z + 3.45, .24, .85) && dash(s * (2 + i * .46), z - 3.45, .24, .85)
+  const ground = new THREE.Mesh(k.geo(), uber()); ground.receiveShadow = true; scene.add(ground)
 
-  // ---- the data centre at the head of the avenue
-  const d = new Kit(8), W = DC.w, H = DC.h
-  d.box(W + 3, .2, DC.d + 2.4, PAVE, 0, 0, DC.z)
-  d.box(W, H, DC.d, '#3458a8', 0, 0, DC.z).box(W + .5, .5, DC.d + .5, '#e8e6df', 0, H, DC.z)
-  for (let i = 0; i <= 22; i++) d.box(.16, H - 3.6, .35, '#2a4a92', -W / 2 + i * W / 22, 3.6, DC.face - .05)
-  for (const s of [-1, 1]) for (let r = 0; r < 4; r++) for (let i = 0; i < 6; i++) d.box(.1, 1.6, 1.1, i % 3 ? '#35528f' : '#7ea3d6', s * W / 2, 2.4 + r * 3.4, DC.z - 4 + i * 1.6)
-  // loading docks with trucks, then the conveyor mouth
-  for (let i = 0; i < 10; i++) { const x = (i < 5 ? -16.4 + i * 2.7 : 5.6 + (i - 5) * 2.7); d.box(1.9, 2.3, .2, '#c9cdd4', x, .4, DC.face + .05); for (let j = 0; j < 5; j++) d.box(1.8, .05, .06, '#8e949e', x, .7 + j * .4, DC.face + .17); d.box(2.1, .14, .7, '#f0b429', x, 2.8, DC.face + .3) }
-  for (const x of [-13.7, -8.3, 8.3, 13.7]) d.box(1.1, 1.4, 2.6, '#f2f0ea', x, .5, DC.face + 1.6).box(1.05, 1, .8, ['#e4572e', '#2f7dd1'][x > 0 ? 1 : 0], x, .4, DC.face + 3.4).box(.9, .4, .06, '#1d2c3c', x, .9, DC.face + 3.82)
-  d.box(4, 5, 1.2, '#e8e6df', 0, 0, DC.face + .3).box(3, 1.9, 1.3, '#15181f', 0, 2.5, DC.face + .32)
-  // rooftop plant: chillers, pipes, gantry
-  for (let i = 0; i < 11; i++) for (const z of [-3, 0]) { const x = -W / 2 + 2 + i * 3.3; d.box(2.4, 1, 2, '#b9bec6', x, H + .5, DC.z + z).cyl(.75, .75, .15, '#3a3f49', x, H + 1.5, DC.z + z, { seg: 14 }) }
-  for (const z of [1.6, 2.1, 2.6]) d.cyl(.13, .13, W - 3, '#d98032', 0, H + .8 - (W - 3) / 2, DC.z + z, { seg: 6 }) && d.b.solid.at(-1).translate(0, -(H + .8), -(DC.z + z)).rotateZ(Math.PI / 2).translate(0, H + .8, DC.z + z)
-  // private power station next door: cooling towers, substation, pylons
-  for (const [x, z] of [[36, -30], [36, -50]]) {
-    d.box(13, .14, 13, PAVE, x, 0, z)
-    if (z === -30) { for (const [a, b] of [[-2.4, -1.6], [2.5, 1.4]]) { const pts = []; for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new THREE.Vector2(1.45 + 1.05 * (t - .72) ** 2 * 1.9, t * 8.5)) } d.add(new THREE.LatheGeometry(pts, 28), '#e6e2d8', x + a, 0, z + b).cyl(1.47, 1.5, .5, '#d3573a', x + a, 7.2, z + b, { seg: 28 }) } d.box(3, 1.6, 2, '#c4c0b6', x + 2.6, 0, z - 3.2) }
-    else for (let i = 0; i < 9; i++) { const a = x - 3.4 + (i % 3) * 3.2, b = z - 3 + Math.floor(i / 3) * 3; d.box(1.4, 1.2, 1, '#9aa3a8', a, .1, b).cyl(.12, .12, .9, '#d98032', a - .4, 1.3, b, { seg: 6 }).cyl(.12, .12, .9, '#d98032', a + .4, 1.3, b, { seg: 6 }) }
-  }
-  // solar farm on the strip behind it
-  for (let z = -128; z < -42; z += 2.4) if (EW.every(e => Math.abs(e - z) > 2.6)) for (const x of [-3.6, 0, 3.6]) d.box(3.2, .08, 1.5, '#26448c', x, .7, z, { rx: 0 }).box(3.3, .05, .06, '#dfe4ea', x, .79, z).box(.12, .7, .12, '#8b8e94', x, 0, z)
-  scene.add(d.build())
-
-  // ---- token conveyor down the middle of the avenue
-  const c = new Kit(5)
-  for (let z = -22; z < 155; z += 5.5) if (EW.every(e => Math.abs(e - z) > 2)) { c.box(.3, 2.5, .3, '#e0a021', -.9, 0, z).box(.3, 2.5, .3, '#e0a021', .9, 0, z).box(2.1, .2, .2, '#e0a021', 0, 1.3, z); c.box(.8, .5, .8, '#8b8e94', 0, .1, z) }
-  c.box(2.5, .22, 182, '#23252c', 0, 2.5, 66); for (const s of [-1, 1]) c.box(.14, .5, 182, '#e0a021', s * 1.3, 2.45, 66)
-  for (let z = -24; z < 90; z += .9) c.box(2.2, .03, .1, '#4c505b', 0, 2.72, z)
-  scene.add(c.build())
+  // every lot in town, plus the planted median down the avenue
+  const back = ROWS.filter(z => z < -60), cells = COLS.flatMap(x => ROWS.map(z => [x, z])).filter(([x, z]) => !inSite(x, z)), mid = ROWS.filter(z => z > -15), lots = new Lots(scene, cells.length + mid.length + back.length + 1)
+  cells.forEach(([x, z], i) => { const s = Math.sign(x), a = Math.abs(x) === 16 ? AVE : Math.abs(x) - 8.25, b = Math.abs(x) + 8.25; lots.set(i, s > 0 ? [a, z - 8.25, b, z + 8.25] : [-b, z - 8.25, -a, z + 8.25]) })
+  mid.forEach((z, i) => lots.set(cells.length + i, [-1.55, z - 7.6, 1.55, z + 7.6], 0, 31, 1.5))
+  back.forEach((z, i) => lots.set(cells.length + mid.length + i, [-4.2, z - 8.25, 4.2, z + 8.25]))
+  const site = cells.length + mid.length + back.length; lots.set(site, SITE, 0, 31, 4); lots.done()
+  return { pave: on => { lots.set(site, SITE, 0, on ? 15 : 31, 4); lots.done() } }
 }
 
-// tokens ride the belt
-export const beltPos = (s, lane, out) => out.set(lane * .92, 2.98, -25 + s * 165)
-
-// ---------- buildings. `w` footprint; ribbon glazing reads far better at this size than dots
-const WALL = ['#e9e4d8', '#c4644a', '#8d9caa', '#d8c39c', '#a9563f', '#f1eee6', '#5f7486', '#b9b3a6']
-function tower(k, w, h, d, c, x, z, y = 0, style = 0) {
-  const n = Math.max(1, Math.round(h / 1.05)), f = h / n
-  k.box(w, h, d, c, x, y, z)
-  for (let i = 0; i < n; i++) {
-    const yy = y + i * f + f * .3, to = (i * 7 + Math.round(x * 3 + w * 5)) % 3 ? 'lit' : 'dark'
-    if (style === 0) k.box(w + .06, f * .46, d - .5, '#fff', x, yy, z, { to }).box(w - .5, f * .46, d + .06, '#fff', x, yy, z, { to })
-    else { const m = Math.round(w / .8), q = Math.round(d / .8); for (let j = 0; j < m; j++) k.box(.42, f * .52, d + .05, '#fff', x - w / 2 + (j + .5) * w / m, yy, z, { to: (i + j) % 3 ? 'lit' : 'dark' }); for (let j = 0; j < q; j++) k.box(w + .05, f * .52, .42, '#fff', x, yy, z - d / 2 + (j + .5) * d / q, { to: (i * 2 + j) % 3 ? 'lit' : 'dark' }) }
+// ---------- the letters. Eleven office blocks that only make sense from the air, put up as the boom peaks
+const outline = ch => { const p = new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${GLYPHS.sans[ch][1]}"/></svg>`).paths.flatMap(q => SVGLoader.createShapes(q))[0].extractPoints(7); const f = q => { const o = q.map(v => [v.x, v.y]); const a = o[0], b = o.at(-1); if (Math.hypot(a[0] - b[0], a[1] - b[1]) < .01) o.pop(); return o }; return { pts: f(p.shape), hole: p.holes[0] && f(p.holes[0]) } }
+export const TITLE_H = 8.4
+export function buildTitle(scene, craneAt) {
+  const STY = [
+    { style: 'punch', wall: 'conc', c: '#d9cfba', bay: 1.25, trim: '#efe7d6', lintel: 1, band: 1 }, { style: 'ribbon', c: '#e4e1d8', glass: '#a9c3c8', bay: 1.2 }, { style: 'punch', wall: 'brick', c: '#b4614a', bay: 1.2, trim: '#eadfca', band: 1 },
+    { style: 'grid', c: '#ece7da', glass: '#b3cccf', bay: 1.3 }, { style: 'curtain', c: '#dcdad2', glass: '#a6c0c9', bay: .95 }, { style: 'punch', wall: 'conc', c: '#c9b79a', bay: 1.2, trim: '#efe7d6', balcony: 1, lintel: 1 },
+  ]
+  const letters = [], line = (word, z0, z1, pick) => {
+    const g = [...word].map(ch => { const o = outline(ch), xs = o.pts.map(p => p[0]), zs = o.pts.map(p => p[1]); return { ...o, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) } })
+    const gap = 6.5, W = g.reduce((a, q) => a + q.x1 - q.x0 + gap, -gap), s = 64 / W; let pen = 0
+    g.forEach((q, i) => { const fx = p => [-22 + (pen + p[0] - q.x0) * s, z0 + (p[1] - q.z0) / (q.z1 - q.z0) * (z1 - z0)]; letters.push({ pts: q.pts.map(fx), hole: q.hole?.map(fx), sty: STY[pick[i]] }); pen += q.x1 - q.x0 + gap })
   }
-  if (style === 0) for (let j = 1; j < Math.round(w / 1.1); j++) k.box(.09, h, d + .1, c, x - w / 2 + j * w / Math.round(w / 1.1), y, z)
-  // parapet + recessed roof
-  k.box(w + .16, .28, d + .16, '#efece4', x, y + h, z).box(w - .3, .02, d - .3, '#a8a69f', x, y + h + .28, z)
-  return y + h + .3
+  line('TOKEN', -56, -41.4, [1, 0, 4, 2, 5]); line('VALLEY', -38.8, -24.2, [0, 1, 5, 3, 2, 4])
+  const all = letters.map(({ pts, hole, sty }, i) => {
+    const k = new Kit(200 + i), H = TITLE_H, top = k.mass(pts, .1, H, { ...sty, floors: 7, hole, roof: '#f2a024', roofT: 'plain', para: .3, trim: sty.trim || '#efe9dc' })
+    k.ring(pts, top + .22, .07, .3, '#3a2f2a'); if (hole) k.ring(hole, top + .22, .07, .3, '#3a2f2a')
+    // shops along every street front
+    const N = pts.length; let area = 0; pts.forEach((p, j) => { const q = pts[(j + 1) % N]; area += p[0] * q[1] - q[0] * p[1] })
+    pts.forEach((a, j) => { const b = pts[(j + 1) % N], L = Math.hypot(b[0] - a[0], b[1] - a[1]), s = area > 0 ? 1 : -1, nx = (b[1] - a[1]) / L * s, nz = -(b[0] - a[0]) / L * s; if (L < 2.4 || nz < .5) return
+      const n = Math.max(1, Math.floor(L / 3.4)); for (let m = 0; m < n; m++) { const t = (m + .5) / n, x = a[0] + (b[0] - a[0]) * t + nx * .06, z = a[1] + (b[1] - a[1]) * t + nz * .06; k.at(x, .11, z, Math.atan2(nx, nz), () => { P.door(k, 0, 0, 1.9, 1.05, '#3b342e', 0); P.awning(k, 0, 1.22, .3, 2.3, ['#c8372b', '#2f7d5c', '#2f66b0', '#d98a1f', '#5d4a7d'][(i + m) % 5], .8); if ((i + m) % 2) P.parasol(k, .9, 1.7, '#efe7d6', 0) }) } })
+    const uni = { uTop: { value: 0 } }, m = new THREE.Mesh(k.geo(), uber({ key: 'rise', uniforms: uni, fhead: 'uniform float uTop;\n', frag: 'if(vWp.y>uTop)discard;' })); m.receiveShadow = true; scene.add(m)
+    // scaffolding hugs the walls and leaves when the roof is on
+    const f = new Kit(300 + i), step = 1.7; pts.forEach((a, j) => { const b = pts[(j + 1) % N], L = Math.hypot(b[0] - a[0], b[1] - a[1]), s = area > 0 ? 1 : -1, nx = (b[1] - a[1]) / L * s * .5, nz = -(b[0] - a[0]) / L * s * .5; if (L < 1) return; const n = Math.max(1, Math.round(L / step)); for (let q = 0; q <= n; q++) f.box(.07, H + 1, .07, '#8b7f74', a[0] + (b[0] - a[0]) * q / n + nx, .1, a[1] + (b[1] - a[1]) * q / n + nz); for (let q = 1; q < 6; q++) f.box(L, .06, .42, q % 2 ? '#c9a063' : '#a8906a', (a[0] + b[0]) / 2 + nx, q * 1.5, (a[1] + b[1]) / 2 + nz, { ry: -Math.atan2(b[1] - a[1], b[0] - a[0]) }) })
+    const sc = f.build(); sc.visible = false; scene.add(sc); return { m, uni, sc }
+  })
+  // orchard before, plaza after: a farmhouse with a sign that changes its mind
+  const farm = new THREE.Group(); { const k = new Kit(9); k.box(5, 2.2, 3.6, '#efe7d6', 0, .1, 0, { t: 'seam' }).plate([[-2.8, 0], [2.8, 0], [0, 1.7]], 4.2, '#7a4a3a', 0, 2.3, -2.1, { t: 'wood' }); P.door(k, .6, 1.85, 1, 1.5, '#7a4a3a', .1); k.at(7, .1, -1, .3, () => { k.box(4, 2.6, 5, '#a63d2f', 0, 0, 0, { t: 'seam' }).plate([[-2.2, 0], [2.2, 0], [1.3, 1.3], [0, 1.9], [-1.3, 1.3]], 5.4, '#5b4a42', 0, 2.6, -2.7).box(2, 1.9, .1, '#f1ebdd', 0, 0, 2.52).box(1.6, 1.6, .1, '#a63d2f', 0, 0, 2.56) }); for (let i = 0; i < 9; i++) P.crate(k, -4 + (i % 3) * .8, 2.6 + Math.floor(i / 3) * .1, .7, '#b98a55', .1 + Math.floor(i / 3) * .56); farm.add(k.build()) }
+  const post = sign('Apricots. Not for sale.', 6.4, 1.5, { bg: '#fbf3e0', fg: '#8a3f1d' }); post.position.set(0, 2, 6); farm.add(post); farm.position.set(8, 0, -40); scene.add(farm)
+  // square trees, benches and people between the letters
+  const kk = new Kit(77); for (let x = -21; x < 42; x += 5.2) { P.oak(kk, x, -22.9, .62, .12); P.oak(kk, x + 2, -57.2, .7, .12); P.lamp(kk, x + 2.6, -22.5, .12) } for (const z of [-53, -46, -39, -32, -27]) { P.oak(kk, -23.3, z, .7, .12); P.oak(kk, 43.2, z, .7, .12) } P.crowd(kk, 24, -22.7, 34, .8, 26, .12); P.crowd(kk, -13, -22.7, 18, .8, 14, .12); for (let x = -18; x < 40; x += 9) P.bench(kk, x, -22.4, 0, .12); const plaza = kk.build(); scene.add(plaza)
+  const cranes = [[-23, -40.2], [21, -40.2], [42.6, -40.2]].map(([x, z], i) => craneAt(x, z, 15 + i * 1.6))
+  let was = -1
+  return { all, cranes, set(q) {
+    if (q === was) return; if ((q > 0) !== (was > 0)) { farm.visible = q <= 0; plaza.visible = q > .7 } was = q; plaza.visible = q > .7
+    all.forEach(({ m, uni, sc }, i) => { const u = clamp(q * 2 - (i * 5 % 11) / 11); uni.uTop.value = u >= 1 ? 99 : u * (TITLE_H + 1); m.visible = u > 0; m.castShadow = u >= 1; sc.visible = u > 0 && u < 1; sc.scale.y = Math.min(1, u + .22) })
+    cranes.forEach((c, i) => { c.g.visible = q > 0 && (i === 1 ? true : q < 1) })
+  }, sell(on) { post.userData.set(on ? 'SOLD. Everything is an office now.' : 'Apricots. Not for sale.', on ? { bg: '#c8372b', fg: '#fff6e6' } : {}) } }
 }
-function roofKit(k, w, d, x, y, z) {
-  const r = k.r, n = 2 + Math.floor(r() * 3)
-  for (let i = 0; i < n; i++) { const a = x + (r() - .5) * (w - 1.3), b = z + (r() - .5) * (d - 1.3); r() < .6 ? k.box(.7, .4, .55, '#c5c9ce', a, y, b).cyl(.18, .18, .05, '#4b505a', a, y + .4, b, { seg: 10 }) : k.cyl(.1, .1, .5, '#8e949e', a, y, b, { seg: 6 }).cyl(.17, .17, .1, '#8e949e', a, y + .5, b, { seg: 8 }) }
-  if (r() < .3) k.cyl(.55, .55, .9, '#8a5a3c', x + w * .22, y + .5, z - d * .2, { seg: 12 }).cyl(0, .62, .4, '#5e4636', x + w * .22, y + 1.4, z - d * .2, { seg: 12 }).box(.7, .5, .7, '#5b5f66', x + w * .22, y, z - d * .2)
-}
-export const mini = (k, c, x, z, ry = 0) => { const g = [[.62, .3, 1.35, c, .1], [.54, .26, .7, '#22384a', .4]]; g.forEach(([w, h, d, q, y]) => k.box(ry ? d : w, h, ry ? w : d, q, x, y, z)) }
-export const CARS = ['#d9412e', '#f2f0ea', '#e9b01f', '#3373c4', '#4d525c', '#2f9a72', '#f2f0ea']
-export const tree = (k, x, z, s = 1, y = 0) => k.cyl(.08 * s, .11 * s, .6 * s, '#6d4f3a', x, y, z, { seg: 5 }).ball(.62 * s, '#3c8632', x, y + 1.05 * s, z).ball(.42 * s, '#58a43c', x + .28 * s, y + 1.4 * s, z + .15 * s, { detail: 0 })
-const lawn = (k, c = GRASS) => k.box(10.3, .12, 10.3, KERB, 0, 0, 0).box(9.9, .06, 9.9, c, 0, .1, 0)
 
-// each design fills a whole 10 x 10 block, so no two neighbours repeat awkwardly
+// ---------- token conveyor down the middle of the avenue, out of the mint
+export function buildBelt(scene) {
+  const c = new Kit(5), Z = -21
+  c.box(5, 5, 2.6, '#e2ddd0', 0, .1, Z - .4, { t: 'conc' }).box(5.3, .3, 2.9, '#f2a024', 0, 5.1, Z - .4).box(3, 1.7, .2, '#121317', 0, 2.5, Z + .86); c.text('TOKENS', .5, .12, '#2b2420', 0, 4.4, Z + .9, { track: 5, max: 4 })
+  for (let z = -16; z < 135; z += 5) if (EW.every(e => Math.abs(e - z) > 2.4)) { c.box(.9, .4, 1, '#c9c4b8', 0, .1, z, { t: 'conc' }).box(.34, 2.2, .5, '#d9d5ca', 0, .4, z, { t: 'conc' }).plate([[-1.2, .55], [1.2, .55], [.2, -.1], [-.2, -.1]], .4, '#d9d5ca', 0, 1.95, z - .2) }
+  c.box(2.5, .2, 160, '#2a2c33', 0, 2.5, 59); for (const s of [-1, 1]) { c.box(.12, .5, 160, '#e8a72c', s * 1.3, 2.45, 59).box(.04, .04, 160, '#5a5d66', s * 1.3, 3.2, 59); for (let z = -19; z < 138; z += 2.5) c.box(.04, .3, .04, '#5a5d66', s * 1.3, 2.95, z) }
+  for (let z = -20; z < 100; z += .8) c.box(2.3, .02, .1, '#4c505b', 0, 2.7, z)
+  const g = c.build(); scene.add(g); return g
+}
+export const beltPos = (s, lane, out) => out.set(lane * .92, 2.93, -20.4 + s * 158)
+
+// ---------- the elevated line above the one cross street no campus ever swallows
+export const RAIL = { z: 20, y: 4.35 }
+export function buildRail(scene) {
+  const k = new Kit(12), { z, y } = RAIL; k.box(330, .3, 2, '#d5d1c6', 0, y - .3, z, { t: 'conc' }).box(330, .32, 1.2, '#bdb8ac', 0, y - .6, z, { t: 'conc' }); for (const s of [-1, 1]) k.box(330, .34, .12, '#e6e2d8', 0, y, z + s * .98).box(330, .06, .08, '#7d8287', 0, y, z + s * .42, { t: 'metal' })
+  for (let x = -160; x <= 160; x += .9) k.box(.24, .03, 1.4, '#6d6258', x, y, z)
+  for (let x = -156; x <= 156; x += 10) if (Math.abs(x) > 8 && NS.every(n => Math.abs(n - x) > 2.2)) k.cyl(.32, .4, y - .6, '#cbc6ba', x, 0, z, { seg: 12, t: 'conc' }).box(.7, .3, 1.7, '#cbc6ba', x, y - .85, z)
+  for (const s of [-1, 1]) k.cyl(.32, .4, y - .6, '#cbc6ba', s * 7.2, 0, z, { seg: 12, t: 'conc' })
+  // stations
+  for (const [x, n] of [[-26, 'Search'], [26, 'Compute'], [86, 'Robots']]) { for (const s of [-1, 1]) { k.box(9, .24, 1.1, '#c9c3b6', x, y - .1, z + s * 1.7, { t: 'paver' }).box(9, .05, .1, '#e8a72c', x, y + .14, z + s * 1.2); for (const q of [-4, 0, 4]) k.box(.1, 1.7, .1, '#4b5058', x + q, y + .1, z + s * 2).box(.3, y, .3, '#cbc6ba', x + q, 0, z + s * 2, { t: 'conc' }); k.box(9.4, .1, 1.7, '#c8372b', x, y + 1.8, z + s * 1.8, { t: 'seam' }); P.crowd(k, x, z + s * 1.75, 7, .5, 7, y + .14); k.at(x, y + 1.95, z + s * 2, 0, () => k.board(null, n, 3, .7, '#ffffff', '#1d2024', 0, 0, 0, { k: .55 })) } }
+  const line = k.build(); scene.add(line)
+  const t = new THREE.Group(); for (let i = 0; i < 4; i++) { const q = new Kit(6); q.at(0, 0, 0, Math.PI / 2, () => { q.mass(round(1.5, 4.6, .3), .22, 1.35, { floors: 1, c: '#f4f2ec', mull: '#f4f2ec', glass: '#8fa9b4', bay: .8, slab: .55, roof: '#dedbd2', para: .06, base: 0 }); q.box(1.56, .2, 4.62, '#c8372b', 0, .5, 0); P.hvac(q, 0, 1.68, 0, .5); for (const a of [-1.5, 1.5]) q.box(1.2, .24, .8, '#2a2d33', 0, 0, a) }); const m = q.build(); m.position.x = -i * 4.9; t.add(m) } t.position.set(0, y + .05, z); scene.add(t)
+  return { line, train: t }
+}
+
+// ---------- ordinary blocks, each about 15 across, with a few of everything
+const hip = (k, x, z, w, d, y, h, c) => k.plate([[-w / 2, 0], [w / 2, 0], [0, h]], d, c, x, y, z - d / 2, { t: 'wood' })
 export const BLOCKS = [
-  k => { lawn(k, PAVE); const r = k.r; [[-2.6, -2.6], [2.6, -2.6], [-2.6, 2.6], [2.6, 2.6]].forEach(([x, z], i) => { const w = 3.7 + r() * .6, d = 3.7 + r() * .6, y = tower(k, w, 3 + [2, 4, 0, 1][i], d, WALL[i + 1], x, z, .15, i % 2); roofKit(k, w, d, x, y, z); k.box(1.1, .1, .5, '#c8432f', x, 1.1, z + d / 2 + .25) }) },
-  k => { lawn(k); const y = tower(k, 8, 3.2, 3.6, '#e9e4d8', 0, -2.6, .15); tower(k, 3.4, 5.2, 5, '#e9e4d8', -2.3, 1.6, .15); roofKit(k, 7, 3, 1, y, -2.6); for (let i = 0; i < 3; i++) k.box(2, .06, .7, '#23418c', 1 + (i % 2) * 2.2, y + .15, -3.4 + i * .8); k.box(4.6, .05, 5.2, '#4a4b52', 2.3, .15, 2.4); for (let i = 0; i < 6; i++) { k.box(.05, .02, 1.5, PAINT, .4 + i * .8, .2, 1.2); if (i % 4) mini(k, CARS[i], .8 + i * .8 - .02, 1.2) } tree(k, 4.3, 4.3, .9); tree(k, .6, 4.3, .8); tree(k, -4.4, 4.5, .8) },
-  k => { lawn(k, PAVE); let y = tower(k, 7.6, 2.4, 7.6, '#8d9caa', 0, 0, .15); y = tower(k, 5.4, 5.4, 5.4, '#8d9caa', 0, 0, y); y = tower(k, 3.4, 3, 3.4, '#c9d2d8', 0, 0, y); k.cyl(.05, .09, 2.4, '#c33', 0, y, 0, { seg: 6 }); for (const s of [-1, 1]) for (const t of [-1, 1]) tree(k, s * 4.3, t * 4.3, .75, .1) },
-  k => { lawn(k); const y = tower(k, 8.4, 2, 7.4, '#f1eee6', 0, -.8, .15); for (let i = 0; i < 4; i++) { const g = new THREE.BoxGeometry(1.7, 1, 7.2); const p = g.attributes.position; for (let j = 0; j < p.count; j++) if (p.getY(j) > 0 && p.getX(j) > 0) p.setY(j, -.5); k.add(g, '#a4adb3', -3.1 + i * 2.05, y + .45, -.8) } for (let i = 0; i < 4; i++) k.box(1.3, 1.3, .1, '#d6d9dc', -3 + i * 2, .2, 2.95); mini(k, '#e9b01f', -3, 4.1); k.box(.9, 1, 2, '#f2f0ea', 1, .3, 4.1); tree(k, 4.2, 4.3, .8) },
-  k => { lawn(k); for (const z of [-2.9, 0, 2.9]) { k.box(9, 1.9, 2.1, '#dfe1e3', 0, .15, z).box(9.1, .1, 2.2, '#f7f7f4', 0, 2.05, z); for (let i = 0; i < 7; i++) k.cyl(.42, .42, .22, '#2f343d', -3.8 + i * 1.27, 2.15, z, { seg: 12 }).box(.7, .06, .08, '#8a929d', -3.8 + i * 1.27, 2.37, z); for (let i = 0; i < 12; i++) k.box(.3, .9, .05, i % 3 ? '#aab1b8' : '#22a06b', -4 + i * .72, .6, z + 1.07) } },
-  // park
-  k => { lawn(k); k.box(1, .03, 9.9, '#d9c9a4', 0, .16, 0).box(9.9, .03, 1, '#d9c9a4', 0, .16, 0).cyl(1.7, 1.7, .05, '#d9c9a4', 0, .16, 0).box(1.2, .9, 1.2, '#b9b3a6', 0, .2, 0).cyl(.12, .3, 1.7, '#7e8a86', 0, 1.1, 0, { seg: 8 }).ball(.3, '#7e8a86', 0, 2.95, 0); const r = k.r; for (let i = 0; i < 20; i++) { const x = (r() < .5 ? -1 : 1) * (1.2 + r() * 3.4), z = (r() < .5 ? -1 : 1) * (1.2 + r() * 3.4); if (Math.hypot(x, z) > 2.2) tree(k, x, z, .7 + r() * .5, .1) } for (const s of [-1, 1]) k.box(1, .08, .3, '#9a6a42', s * 2.6, .4, .75).box(1, .3, .06, '#9a6a42', s * 2.6, .5, .9) },
-  // sports courts
-  k => { lawn(k); for (const [x, c, q] of [[-2.5, '#c8693f', '#3c7a58'], [2.5, '#3673ad', '#2b8a63']]) { k.box(4.5, .04, 8.8, q, x, .15, 0).box(3.3, .04, 7, c, x, .18, 0).box(3.3, .02, .06, PAINT, x, .22, 0).box(.06, .02, 7, PAINT, x - 1.62, .22, 0).box(.06, .02, 7, PAINT, x + 1.62, .22, 0).box(3.3, .02, .06, PAINT, x, .22, 3.45).box(3.3, .02, .06, PAINT, x, .22, -3.45) } k.box(3.5, .5, .04, '#e9ecee', 2.5, .2, 0); for (const s of [-1, 1]) k.cyl(.05, .05, 1.8, '#555', -2.5, .2, s * 3.5, { seg: 5 }).box(.9, .6, .06, '#fff', -2.5, 1.7, s * 3.4); for (const [x, z] of [[-1, 1], [-3, -1.4], [2.2, 2], [3, -2]]) k.cyl(.12, .16, .5, x < 0 ? '#e9b01f' : '#fff', x, .2, z, { seg: 6 }).ball(.13, '#c98f68', x, .85, z, { detail: 0 }) },
-  // building site: slabs, scaffold, hoarding, digger
-  k => { k.box(10.3, .14, 10.3, '#a48e70', 0, 0, 0); for (let f = 0; f < 4; f++) { k.box(6, .16, 5, '#b9b6ae', -1.4, .2 + f * 1.4, -1.6); for (let i = 0; i < 4; i++) for (const z of [-3.8, .6]) if (f < 3) k.box(.2, 1.3, .2, '#9c9991', -4 + i * 1.75, .3 + f * 1.4, z) } for (let i = 0; i < 6; i++) k.box(.06, 5.6, .06, '#c77a2c', -4.5 + i * 1.25, .1, 1.3); for (let f = 0; f < 4; f++) k.box(6.4, .05, .5, '#c9a063', -1.4, 1.2 + f * 1.3, 1.25); for (let i = 0; i < 8; i++) k.box(1.2, .8, .06, i % 2 ? '#2f7f86' : '#e9e4d8', -4.4 + i * 1.26, .1, 5).box(.06, .8, 1.2, i % 2 ? '#e9e4d8' : '#2f7f86', 5, .1, -4.4 + i * 1.26); k.box(1.1, .3, 1.5, '#3b3d42', 2.8, .15, 3).box(1, .7, 1, '#f0ad1e', 2.8, .45, 3).box(.2, .2, 1.8, '#f0ad1e', 3.2, 1.2, 1.9, { rx: 0 }).box(.5, .4, .4, '#f0ad1e', 3.2, .5, 1); for (let i = 0; i < 4; i++) k.box(1.6, .1, .25, '#c9a063', .2, .14 + i * .1, 3.4) ; k.cyl(1, 1.3, .7, '#8f7a5d', -3, .1, 3.4, { seg: 9 }) },
-  // courtyard flats with washing lines and balconies
-  k => { lawn(k); for (const [x, z, w, d] of [[0, -3.5, 9, 2.6], [-3.5, 1.2, 2.4, 6.6], [3.5, 1.2, 2.4, 6.6]]) { const y = tower(k, w, 4, d, '#c4644a', x, z, .15, 1); roofKit(k, w, d, x, y, z) } for (let f = 0; f < 3; f++) for (const x of [-2, 0, 2]) k.box(.9, .3, .5, '#efece4', x, 1.1 + f, -2); for (const [x, z] of [[-1, 0], [1, 1.4], [0, 3.4], [-1.2, 2.6]]) tree(k, x, z, .8, .1) },
-  // twin glass towers
-  k => { lawn(k, PAVE); for (const [x, z, h] of [[-2.5, -2, 9], [2.6, 1.6, 7]]) { const y = tower(k, 3.8, h, 3.8, '#5f7486', x, z, .15); roofKit(k, 3.6, 3.6, x, y, z) } k.box(2.4, .3, 1, '#c9d2d8', 0, 4, -.2).cyl(.9, .9, .1, GRASS, -2.6, .16, 3.4).cyl(.9, .9, .1, GRASS, 2.8, .16, -3.2); tree(k, -2.6, 3.4, .9, .1); tree(k, 2.8, -3.2, .9, .1) },
+  // brick mid-rises round a yard with shops
+  k => { P.path(k, 0, 0, 14.6, 14.6); [[-3.9, -3.9, 6.2, 6, 5.6, '#a9563f'], [3.9, -4.2, 6, 5.4, 7.6, '#c08a63'], [-4.1, 3.9, 5.8, 5.8, 4.4, '#8e4636'], [3.9, 3.7, 6, 6.2, 5.6, '#b8694f']].forEach(([x, z, w, d, h, c], i) => { const y = k.mass(rect(w, d, x, z), .12, h, { style: 'punch', wall: 'brick', c, trim: '#e8dfcd', lintel: 1, band: 1, bay: 1.15, roof: '#b9b3a6' }); P.roofscape(k, x, y, z, w, d, 3); P.awning(k, x, 1.5, z + d / 2, w * .8, ['#c8372b', '#2f7d5c', '#d98a1f', '#2f66b0'][i]); P.door(k, x, z + d / 2 + .04, 1.6, 1.2, '#3b342e'); if (i === 1) P.tank(k, x + 1.4, y, z - 1) }) },
+  // corporate L with a car park
+  k => { P.path(k, 0, 0, 14.6, 14.6); let y = k.mass(rect(13.4, 5, 0, -4.3), .12, 5.8, { c: '#ebe7dc', glass: '#a9c6cc', roof: '#cfcbc1' }); P.solar(k, -2.6, y, -4.4, 6, 3); P.hvac(k, 4, y, -4.6); y = k.mass(rect(4.8, 7.6, -4.3, 2.4), .12, 3.6, { style: 'ribbon', c: '#dedacd', glass: '#a9c6cc' }); P.roofscape(k, -4.3, y, 2.4, 4.8, 7.6, 3); P.parking(k, 2.8, 1.4, 7); P.parking(k, 2.8, 5.2, 7); P.door(k, 0, -1.7, 2.4, 1.6); for (const x of [-.6, 6.6]) P.oak(k, x, 3.2, .7) },
+  // stepped glass tower
+  k => { P.path(k, 0, 0, 14.6, 14.6); const o = { c: '#d6d9d8', glass: '#9dbac8', mull: '#5a6670', roof: '#c4c7c4' }; let y = k.mass(round(12, 11, 1.6, 0, -.6), .12, 3.4, o); for (let i = 0; i < 9; i++) P.planter(k, -4.8 + i * 1.2, 4.1, 1, .5, y); y = k.mass(round(8.4, 7.6, 1.4, 0, -.9), y, 7, o); y = k.mass(round(5.6, 5, 1.2, 0, -1), y, 4.6, o); P.fanbox(k, -1, y, -1); P.fanbox(k, 1, y, -1); P.mast(k, 0, y, -2, 3.4); for (const x of [-6.6, -3, 3, 6.6]) P.oak(k, x, 6.4, .75); P.door(k, 0, 5, 3, 1.8) },
+  // warehouse with a sawtooth roof and lorries
+  k => { P.path(k, 0, 0, 14.6, 14.6, '#55565c', 'asphalt'); const y = k.mass(rect(13, 8.6, 0, -2.6), .12, 3.2, { style: 'blank', wall: 'rib', c: '#cfd4d3', roof: '#b9bdbc' }); for (let i = 0; i < 5; i++) k.at(-5.2 + i * 2.6, y, -2.6, 0, () => k.plate([[-1.2, 0], [1.2, 0], [-1.2, 1.1]], 7.8, '#aab1b3', 0, 0, -3.9, { t: 'seam' })); for (let i = 0; i < 4; i++) { const x = -4.8 + i * 3.2; k.box(1.9, 1.9, .12, '#f1efe8', x, .3, 1.76, { t: 'rib' }).box(2.1, .14, .8, '#e3a91c', x, 2.3, 2); if (i % 2) P.truck(k, x, 4.9, 0, P.CARS[i], '#f1efe8') } for (let i = 0; i < 6; i++) P.crate(k, 5 + (i % 2) * .85, 5.8, .8, '#b98a55', P.Y + Math.floor(i / 2) * .66) },
+  // data centre with its chillers
+  k => { P.path(k, 0, 0, 14.6, 14.6, '#c2beb4', 'conc'); for (const z of [-4.4, 1]) { const y = k.mass(rect(13.4, 4.4, 0, z), .12, 3, { style: 'blank', wall: 'rib', c: '#e4e4e0', roof: '#cfcfca' }); for (let i = 0; i < 8; i++) P.fanbox(k, -5.7 + i * 1.62, y, z, 1.25); k.box(13.5, .3, .1, '#2f66b0', 0, 2.3, z + 2.2) } for (let i = 0; i < 9; i++) k.box(1, 1.3, 1.5, '#d5d8d6', -5.6 + i * 1.4, .12, 5.4, { t: 'rib' }).cyl(.36, .36, .08, '#24282b', -5.6 + i * 1.4, 1.42, 5.4) },
+  // park: pond, paths, bandstand, picnics
+  k => { P.path(k, 0, 0, 1.4, 15, '#dccda8'); P.path(k, 0, 0, 15, 1.4, '#dccda8'); P.disc(k, 0, 0, 2.4, '#dccda8', .04); k.cyl(1.5, 1.6, .3, '#d9d5ca', 0, .14, 0, { seg: 8 }).cyl(0, 1.9, .9, '#7a4a3a', 0, 2.2, 0, { seg: 8 }); for (let i = 0; i < 8; i++) k.cyl(.05, .05, 1.8, '#efe9dc', Math.cos(i * TAU / 8) * 1.4, .4, Math.sin(i * TAU / 8) * 1.4, { seg: 5 }); P.pool(k, 4.2, 4, 4.4, 3.6, .02); for (let i = 0; i < 17; i++) { const x = (k.r() < .5 ? -1 : 1) * (1.6 + k.r() * 5.2), z = (k.r() < .5 ? -1 : 1) * (1.6 + k.r() * 5.2); if (Math.hypot(x - 4.2, z - 4) > 3 && Math.hypot(x, z) > 2.9) P.oak(k, x, z, .75 + k.r() * .5) } P.crowd(k, 0, 0, 12, 1, 6); for (const s of [-1, 1]) { P.bench(k, s * 3, 1.2); P.bench(k, s * 4.4, -1.2, Math.PI) } k.box(1.4, .02, 1.1, '#c8372b', -4, .15, 3.6).box(1.4, .02, 1.1, '#efe9dc', -5.6, .15, 5.4); P.person(k, -4, 4.2); P.person(k, -5.6, 4.6) },
+  // courts
+  k => { P.court(k, -4.4, -.6, 0); P.court(k, .4, -.6, 0, '#b8593a', '#3f7a5c'); P.court(k, 5.2, -.6, 0); P.path(k, 0, 5.2, 14.4, 1.3); for (let i = 0; i < 7; i++) P.oak(k, -6.4 + i * 2.1, 6.6, .75); for (let i = 0; i < 6; i++) P.oak(k, -6 + i * 2.4, -6.4, .85); P.bikes(k, 4, 5.4, 6, ['#c8372b', '#2f66b0']); P.bench(k, -2, 4.6); P.bench(k, 2, 4.6) },
+  // building site
+  k => { P.path(k, 0, 0, 15, 15, '#a58d6c', 'asphalt'); for (let f = 0; f < 5; f++) { k.box(8, .18, 6.6, '#c9c5ba', -2.4, .2 + f * 1.5, -2.6, { t: 'conc' }); if (f < 4) for (let i = 0; i < 5; i++) for (const z of [-5.4, -2.6, .2]) k.box(.24, 1.4, .24, '#b3afa4', -5.9 + i * 1.75, .3 + f * 1.5, z) } for (let i = 0; i < 9; i++) k.box(.07, 7.4, .07, '#8b7f74', -6.5 + i * 1.04, .12, 1); for (let f = 0; f < 4; f++) k.box(8.6, .06, .6, '#c9a063', -2.4, 1.4 + f * 1.5, 1.05); for (let i = 0; i < 10; i++) k.box(1.4, .95, .06, i % 2 ? '#2f7d5c' : '#efe9dc', -6.6 + i * 1.46, .12, 7.2).box(.06, .95, 1.4, i % 2 ? '#efe9dc' : '#2f7d5c', 7.2, .12, -6.6 + i * 1.46)
+    for (const [x, z, a] of [[4.4, 3.4, .5], [4.6, -3, 2.2]]) k.at(x, .14, z, a, () => { k.box(1.6, .4, 1.9, '#2a2d33', 0, 0, 0).box(1.4, .7, 1.4, '#eaa81e', 0, .5, -.1).box(.6, .8, .7, '#25323b', -.35, 1.1, .2).rod([.3, 1, .5], [.3, 2.5, 1.7], .13, '#eaa81e').rod([.3, 2.5, 1.7], [.3, 1.1, 2.6], .1, '#eaa81e').box(.7, .5, .5, '#5a5d66', .3, .6, 2.6) }); k.cyl(.3, 2, 1.1, '#8f7a5d', -4.4, .12, 4.8, { seg: 9 }); for (let i = 0; i < 4; i++) P.person(k, 1 + i * .8, 4.8 + (i % 2), '#e8892f') },
+  // Paris, more or less: stone fronts and slate roofs round a courtyard
+  k => { P.path(k, 0, 0, 14.6, 14.6); const H = 4.6, y = k.mass(rect(13.2, 12.6), .12, H, { style: 'punch', wall: 'conc', c: '#dccfb4', trim: '#efe6d3', balcony: 1, band: 1, lintel: 1, bay: 1.15, hole: rect(6, 5.4), roof: '#8c8f96' }); for (const [x, z, w, d] of [[0, -4.6, 13, 3.2], [0, 4.6, 13, 3.2], [-4.8, 0, 3.2, 6], [4.8, 0, 3.2, 6]]) k.box(w - .3, 1.2, d - .5, '#59616c', x, y, z, { t: 'seam' }).box(w - 1, .2, d - 1.2, '#747c87', x, y + 1.2, z); for (let i = 0; i < 8; i++) k.box(.7, .9, .2, '#efe6d3', -5.2 + i * 1.5, y + .1, 6.02).box(.45, .6, .1, '#2b3a45', -5.2 + i * 1.5, y + .22, 6.12); for (let i = 0; i < 5; i++) k.box(.7, .8, .5, '#a9563f', -5 + i * 2.5, y + 1.3, -4.6); for (const x of [-4.4, 0, 4.4]) { P.awning(k, x, 1.5, 6.3, 2.8, '#7a2f3a'); P.parasol(k, x - 1, 7, '#efe7d6') } P.oak(k, 0, 0, .9); P.oak(k, 1.8, 1.4, .7) },
+  // houses with pools
+  k => { P.path(k, 0, 0, 14.8, 1.8, '#5a5b61', 'asphalt'); [[-4.9, -4.6], [0, -4.8], [4.9, -4.6], [-4.9, 4.6], [0, 4.8], [4.9, 4.6]].forEach(([x, z], i) => { const c = ['#efe6d3', '#d7dfe0', '#e8cfae', '#dfe3d2', '#efe6d3', '#e3c9bd'][i], s = z < 0 ? 1 : -1; k.at(x, .12, z, s > 0 ? 0 : Math.PI, () => { k.box(3.2, 1.8, 2.6, c, 0, 0, 0, { t: 'seam' }); hip(k, 0, 0, 3.8, 3.1, 1.8, 1.3, ['#7a4a3a', '#5b626b', '#93523c'][i % 3]); k.box(1.2, 1.2, .08, '#ffffff', -.8, 0, 1.32, { t: 'rib' }).box(.6, 1.2, .08, '#7a4a3a', .7, 0, 1.32).box(.7, .6, .06, '#ffffff', .2, .9, -1.32, { t: 'glass' }).box(.5, 1, .5, '#a9563f', 1, 2, -.4) }); P.mini(k, P.CARS[i], x - .8, z + s * 2.5, 0); if (i % 2) P.pool(k, x, z - s * 2.4, 2.2, 1); P.oak(k, x + 2.2, z - s * 1.8, .8); P.bush(k, x + 1.8, z + s * 1.8) }) },
+  // a golf hole that used to be a farm
+  k => { k.slab(circle(3, 26, -3, -3), .13, .03, '#9ccb5a', { t: 'grass' }).slab(circle(1.5, 18, 3.6, -4, .7), .13, .03, '#ead9ad').slab(circle(1.2, 18, -5.4, 2.4, .8), .13, .03, '#ead9ad'); P.pool(k, 3.4, 3.4, 5, 3.4, .02); P.flag(k, -3, -3, 2, .7, .45, '#c8372b'); P.cart(k, .4, .6, '#f4f1e8', .6); for (let i = 0; i < 12; i++) { const a = i * TAU / 12; P[i % 3 ? 'oak' : 'cypress'](k, Math.cos(a) * 6.6, Math.sin(a) * 6.6, .9) } P.person(k, -1.8, -1.8); P.person(k, -1.2, -2.6) },
 ]
-export const PARKS = [5, 6]
+export const PARKS = [5, 6, 10], WORKS = [0, 1, 2, 3, 8, 9, 4]
 
-// street furniture, merged: lamps, bins, bus shelters, food trucks
-export function furniture(scene) {
-  const k = new Kit(71), r = rng(5)
-  for (const x of [...NS, 6.5, -6.5]) for (const z of EW) if (Math.abs(x) < 110 && z > -85 && z < 105 && !inDC(x, z)) {
-    if (inSuper(x, z, 1) || inSuper(x + 1.75, z + 5, .4) || inSuper(x + 1.75, z + 8, .4)) continue
-    const a = Math.abs(x) < 8 ? x + Math.sign(x) * .1 : x + 1.75
-    k.cyl(.04, .06, 2.7, '#3b3f47', a, 0, z + 5, { seg: 5 }).box(.7, .07, .12, '#3b3f47', a - .3, 2.7, z + 5).box(.3, .06, .16, '#ffe9b0', a - .5, 2.63, z + 5, { to: 'glow' })
-    k.cyl(.12, .1, .3, '#cf3d2c', a, 0, z + 3.1, { seg: 7 })
-    if (r() < .5) k.box(.24, .4, .24, '#2f7f55', a, 0, z + 8.4)
-    if (r() < .2) k.box(1, .08, 2, '#e9ecee', a + .2, 1.5, z + 7).box(.06, 1.5, 2, '#9fc4d6', a + .6, 0, z + 7).box(.35, .1, 1.6, '#9a6a42', a + .35, .4, z + 7)
-  }
-  for (const [x, z, c, t] of [[-6.9, 28, '#e4572e', 'Pivot tacos'], [6.9, 11, '#22a06b', 'Series Bagels'], [6.9, -9.5, '#f0b429', 'Runway ramen']]) {
-    k.box(1.3, 1.2, 2.6, c, x, .35, z).box(1.2, .8, .7, '#efece4', x, .35, z + 1.6).box(.1, .06, 1.7, '#fff', x + .9, 1.25, z).box(1.32, .5, 1.5, '#fff6dc', x, .85, z)
-    const s = sign(t, 2.4, .6, { bg: '#fffaf0', fg: '#2b2740', edge: c }); s.position.set(x + .72, 1.95, z); s.rotation.y = Math.PI / 2 * .75; scene.add(s)
-  }
-  scene.add(k.build())
-  // hoardings
-  const ads = [['We’re hiring', 'We’re also laying off', '#f0b429', '#2b2740'], ['Your job, but cheaper', 'Book a demo', '#2f7dd1', '#ffffff'], ['Stop hiring humans?', 'Asked by a human', '#e4572e', '#fffaf0'], ['Now with agents', 'The app is the same', '#22a06b', '#fffaf0'], ['GPUs for sale', 'Slightly melted', '#2b2740', '#ffd98a']]
-  ;[[-116, 57, 0], [36, -43.4, 0], [56, 63.6, 0], [-96, 37, 0], [96, 17, 0]].forEach(([x, z], i) => { const a = ads[i], s = sign(a[0], 4.6, 1.9, { bg: a[2], fg: a[3], sub: a[1] }); s.position.set(x, 3.4, z); s.rotation.y = .35; scene.add(s); const q = new Kit(1).box(.16, 2.6, .16, '#4b505a', -1.4, 0, 0).box(.16, 2.6, .16, '#4b505a', 1.4, 0, 0).build(); q.position.set(x, 0, z); q.rotation.y = .35; scene.add(q) })
+// a tower crane with a slewing jib
+export function crane(scene, x, z, h) {
+  const Y = '#eaa81e', k = new Kit(1); k.box(2, .4, 2, '#c9c5ba', 0, .1, 0, { t: 'conc' }); for (const a of [-.4, .4]) for (const b of [-.4, .4]) k.box(.1, h, .1, Y, a, .1, b); for (let i = 0; i < h - 1; i++) for (const s of [-1, 1]) k.rod([-.4, i, s * .4], [.4, i + 1, s * .4], .035, Y, { seg: 4 }).rod([s * .4, i, .4], [s * .4, i + 1, -.4], .035, Y, { seg: 4 })
+  const t = new Kit(1); t.box(1, .9, 1, '#f1ede2', .1, h, .7).box(.8, .5, .06, '#25323b', .1, h + .3, 1.22).box(1, .3, 1, '#5a5d66', 0, h, 0); for (const s of [-1, 1]) t.box(13, .1, .1, Y, 4.4, h + .9, s * .35); t.box(13, .1, .1, Y, 4.4, h + 1.6, 0).box(1.7, 1.2, .9, '#8f9295', -2, h + .2, 0, { t: 'conc' }); for (let i = 0; i < 13; i++) t.rod([-2 + i, h + .9, .35], [-1.5 + i, h + 1.6, 0], .035, Y, { seg: 4 }).rod([-1.5 + i, h + 1.6, 0], [-1 + i, h + .9, -.35], .035, Y, { seg: 4 }); t.box(.1, 2.6, .1, Y, 0, h + .9, 0).rod([0, h + 3.4, 0], [8, h + 1.6, 0], .025, '#333').rod([0, h + 3.4, 0], [-2, h + 1.4, 0], .025, '#333').box(.03, h * .42, .03, '#333', 7.6, h * .5 + .9, 0).box(1.9, .34, .6, '#c9c5ba', 7.6, h * .5 + .6, 0, { t: 'conc' })
+  const g = new THREE.Group(), tg = t.build(); g.add(k.build(), tg); g.position.set(x, 0, z); scene.add(g); return { g, tg, o: x + z }
 }
 
-// a gateway over the street at the entrance to every district
+// ---------- street furniture
+export function furniture(scene) {
+  const late = new THREE.Group(); scene.add(late)
+  const k = new Kit(71), r = rng(5)
+  for (const x of [...NS, 8.5, -8.5]) for (const z of EW) if (Math.abs(x) < 130 && z > -105 && z < 125 && !inSite(x, z, 3) && !inSite(x + 3, z + 9, 1)) {
+    if (inSuper(x, z, 1) || inSuper(x + 2, z + 5, .4) || inSuper(x + 2, z + 8, .4)) continue
+    const ave = Math.abs(x) < 9, a = ave ? Math.sign(x) * 6.55 : x + 2.05, s = ave ? -Math.sign(x) : -1
+    for (const q of [5, 12.4]) k.cyl(.035, .06, 2.9, '#3b3f47', a, .1, z + q, { seg: 6 }).box(.8, .06, .1, '#3b3f47', a + s * .35, 3, z + q).box(.34, .05, .18, '#ffe9b0', a + s * .6, 2.94, z + q, { to: 'glow' })
+    k.cyl(.09, .11, .34, '#c8372b', a, .12, z + 4.2, { seg: 8 }).ball(.09, '#c8372b', a, .5, z + 4.2, { detail: 1 })
+    if (r() < .5) k.cyl(.14, .12, .42, '#2f5f4a', a, .12, z + 8.4, { seg: 10 })
+    if (r() < .4) P.bench(k, a + (ave ? Math.sign(x) * .2 : .2), z + 9.6, Math.PI / 2, .12)
+    if (r() < .22) k.at(a + (ave ? 0 : .1), .12, z + 7, 0, () => k.box(1.1, .08, 2.4, '#e6e2d8', 0, 1.6, 0).box(.05, 1.4, 2.2, '#ffffff', .45, .1, 0, { t: 'glass' }).box(.4, .08, 1.7, '#a06a3e', .1, .42, 0).box(.05, 1.6, .05, '#4b5058', -.4, 0, 1.1).box(.5, 1.1, .06, ['#c8372b', '#2f66b0', '#d98a1f'][Math.floor(r() * 3)], .1, .3, -1.15))
+    if (r() < .16) k.at(a - .02, .12, z + 11, 0, () => { k.box(.6, .9, .9, '#c8372b', 0, .1, 0); P.parasol(k, 0, 0, '#f2c33d', .1) })
+    if (ave) for (const q of [6.6, 9.8, 13]) P.oak(k, a + Math.sign(x) * .6, z + q, .62, .12)
+  }
+  scene.add(k.build()); k.g = []
+  for (const [x, z, c, t] of [[-7, 31.5, '#c8372b', 'Pivot tacos'], [7, 32, '#2f7d5c', 'Series Bagels'], [7, 51, '#d98a1f', 'Runway ramen']]) {
+    k.at(x, .12, z, x < 0 ? Math.PI / 2 : -Math.PI / 2, () => { k.box(2.7, 1.3, 1.2, c, 0, .25, 0).box(.6, .8, 1.1, '#efece4', 1.6, .25, 0).box(1.7, .6, .08, '#33261d', -.2, .85, .6); P.awning(k, -.2, 1.5, .6, 1.9, c, .7); P.person(k, -.2, 1.4, undefined, 0); P.person(k, .6, 1.5, undefined, 0); k.text(t, .3, .05, '#fffaf0', -.1, .42, .61, { max: 2.4 }) })
+  }
+  late.add(k.build())
+  // hoardings
+  const ads = [['We’re hiring', 'We’re also laying off', '#f0b429', '#2b2740'], ['Your job, but cheaper', 'Book a demo', '#2f66b0', '#ffffff'], ['Stop hiring humans?', 'Asked by a human', '#c8372b', '#fffaf0'], ['Now with agents', 'The app is the same', '#2f7d5c', '#fffaf0'], ['GPUs for sale', 'Slightly melted', '#1d2024', '#ffd98a']]
+  ;[[-116, 56], [30, 22.8], [62, 63], [-96, 36], [103, 13]].forEach(([x, z], i) => { const a = ads[i], s = sign(a[0], 5.6, 2.3, { bg: a[2], fg: a[3], sub: a[1], edge: '#2a2d33' }), q = new Kit(1); s.position.set(x, 4.8, z); s.rotation.y = .4; late.add(s); q.cyl(.16, .2, 3.6, '#5a5f66', 0, 0, -.2, { seg: 10 }).box(5.8, .12, .5, '#5a5f66', 0, 3.5, .05).box(5.8, 2.5, .1, '#3a3d44', 0, 3.55, -.14); for (const u of [-1.6, 0, 1.6]) q.box(.3, .1, .2, '#ffe9b0', u, 3.62, .5, { to: 'glow' }); const m = q.build(); m.position.set(x, 0, z); m.rotation.y = .4; late.add(m) })
+  return late
+}
+
+// a motorway-style gantry over the street at the entrance to every district
 export function gateways() {
   const g = new THREE.Group(), k = new Kit(9)
   for (const { name, sub, tint, signs } of DISTRICTS) for (const [x, z] of signs) {
-    const ave = x === 0, w = ave ? 13.4 : 9, y = ave ? 6.2 : 4.7, a = ave ? 6.3 : 1.85
-    for (const s of [-1, 1]) k.box(.24, y + 1, .24, '#3b3f47', x + s * a, 0, z).box(.5, .5, .5, tint, x + s * a, 0, z).ball(.26, '#ffe9b0', x + s * a, y + 1.25, z, { to: 'glow' })
-    k.box(w + .3, .2, .4, tint, x, y - 1.15, z)
-    const b = sign(name, w, 1.9, { bg: '#2b2740', fg: tint, sub, edge: tint }); b.position.set(x, y, z + .2); g.add(b)
+    const ave = x === 0, w = ave ? 9.4 : 6.6, y = ave ? 7 : 5.6, a = ave ? 6.7 : 2.3
+    for (const s of [-1, 1]) k.cyl(.1, .13, y + .6, '#9aa0a5', x + s * a, .1, z, { seg: 8, t: 'metal' }); for (const h of [y - .5, y + .5]) k.box(a * 2 + .3, .1, .1, '#9aa0a5', x, h, z - .12)
+    k.box(w + .16, 1.76, .1, '#ffffff', x, y - .88, z - .04).box(w + .16, .12, .3, tint, x, y + .9, z)
+    const b = sign(name, w, 1.6, { bg: '#1f6b4a', fg: '#ffffff', sub, edge: '#1f6b4a', d: .1 }); b.position.set(x, y, z + .04); g.add(b)
   }
   g.add(k.build()); return g
 }
 
 // ---------- traffic: every car keeps its distance and obeys the lights
 export function makeTraffic(n = 170) {
-  const r = rng(99), lanes = []
-  const inter = { ns: EW, ew: [...NS.map(x => [x, 1.6]), [0, 6]] }
-  for (const x of NS) if (Math.abs(x) < 150) for (const d of [-1, 1]) lanes.push({ ax: 'z', c: x - d * .68, d, stops: EW.map(z => [z, 1.6]), lo: -135, hi: 145, cars: [] })
-  for (const s of [-1, 1]) for (const o of [2.6, 4.9]) lanes.push({ ax: 'z', c: s * o, d: -s, stops: EW.filter(z => z > -15).map(z => [z, 1.6]), lo: -15, hi: 145, cars: [] })
-  for (const z of EW) if (Math.abs(z) < 130) for (const d of [-1, 1]) lanes.push({ ax: 'x', c: z + d * .68, d, stops: inter.ew, lo: -150, hi: 150, cars: [] })
+  const r = rng(99), lanes = [], W = 3.1
+  const inter = [...NS.map(x => [x, W]), [0, 7]]
+  for (const x of NS) if (Math.abs(x) < 150) for (const d of [-1, 1]) lanes.push({ ax: 'z', c: x - d * .82, d, stops: EW.map(z => [z, W]), lo: -145, hi: 135, cars: [] })
+  for (const s of [-1, 1]) for (const o of [2.7, 5]) lanes.push({ ax: 'z', c: s * o, d: -s, stops: EW.filter(z => z > -15).map(z => [z, W]), lo: -15, hi: 135, cars: [] })
+  for (const z of EW) if (Math.abs(z) < 130) for (const d of [-1, 1]) lanes.push({ ax: 'x', c: z + d * .82, d, stops: inter, lo: -150, hi: 150, cars: [] })
   const total = lanes.reduce((a, l) => a + l.hi - l.lo, 0), cars = [], pickLane = () => { let q = r() * total; return lanes.find(l => (q -= l.hi - l.lo) <= 0) || lanes[0] }
   for (let i = 0; i < n; i++) { const l = pickLane(), c = { l, p: 0, v: 0, max: 3.2 + r() * 1.6, i }; l.cars.push(c); cars.push(c) }
   lanes.forEach(l => l.cars.forEach((c, i) => { c.p = l.lo + (i + r() * .5) * (l.hi - l.lo) / l.cars.length }))
   return { cars, step(dt, t, lands) {
-    const ph = t % 15, green = { z: ph < 6, x: ph > 7.5 && ph < 13.5 }
+    const ph = t % 16, green = { z: ph < 5.8, x: ph > 8 && ph < 13.8 }
     for (const l of lanes) for (const c of l.cars) {
       const len = l.hi - l.lo; let gap = 99
       for (const o of l.cars) if (o !== c) { const g = ((o.p - c.p) * l.d % len + len) % len; if (g < gap) gap = g }
-      let room = gap - 2.3
-      if (!green[l.ax]) for (const [s, w] of l.stops) { const g = (s - c.p) * l.d - w - 2.1; if (g > -.35 && g < room) room = g }
+      let room = gap - 3
+      if (!green[l.ax]) for (const [s, w] of l.stops) { const g = (s - c.p) * l.d - w - 2.2; if (g > -.35 && g < room) room = g }
       const want = Math.min(c.max, Math.max(0, room * 1.6)); c.v += Math.max(-14 * dt, Math.min(4 * dt, want - c.v)); c.v = Math.max(0, c.v)
       c.p += c.v * dt * l.d; if (c.p > l.hi) c.p -= len; if (c.p < l.lo) c.p += len
       c.x = l.ax === 'x' ? c.p : l.c; c.z = l.ax === 'x' ? l.c : c.p; c.k = Math.max(0, Math.min(1, (Math.min(c.p - l.lo, l.hi - c.p) - .3) / .6)); c.a = l.ax === 'x' ? l.d * Math.PI / 2 : l.d > 0 ? 0 : Math.PI
-        // where a campus has swallowed the street, traffic dives under it and comes up on the far side
-        for (const [x0, z0, x1, z1] of lands) { const q = Math.min(c.x - x0, x1 - c.x, c.z - z0, z1 - c.z); if (q > 0) c.k = Math.min(c.k, Math.max(0, 1 - q / 1.2)) }
+      // where a campus has swallowed the street, traffic dives under it and comes up on the far side
+      for (const [x0, z0, x1, z1] of lands) { const q = Math.min(c.x - x0, x1 - c.x, c.z - z0, z1 - c.z); if (q > 0) c.k = Math.min(c.k, Math.max(0, 1 - q / 1.2)) }
     }
     return green
   } }
