@@ -173,6 +173,8 @@ const heli = new Kit(1).ball(.8, '#23272a', 0, 0, 0).box(2.2, .25, .25, '#23272a
 
 // ---------- state
 let T = 0, target = 0, shown = -1, intro = !calm, introT = 0, birth = 0, focus = null, night = 0, nightTo = 0, stopMotion = !calm, simT = 0, acc = 0, surge = 0, cam = null, hover = null
+// built for a paper nobody read, idle for five years
+const BELT_UP = timeAt(2017), BELT_ON = timeAt(2022.92), BELT_FULL = timeAt(2026)
 const ERAS = [[1971, 'Apricot orchards, as far as you can see. The land is worth what the fruit is worth.'], [1975, 'Two hobby projects move in. The farmers are not worried.'], [1993, 'Someone plants a graphics card.'], [1998, 'Search engines, stock options, parking lots.'], [2000.3, 'The bubble pops. The apricots come back.'], [2003, 'Everyone is moving fast. Things are breaking.'], [2008.3, 'Banks fall over. Campuses hand back the good lawn.'], [2010, 'Everything is an API. The orchard is parking.'], [2015, 'A small research non-profit moves in.'], [2017, 'Somebody publishes a paper about attention. Nobody pays any.'], [2021, 'A few people leave to worry about it professionally.'], [2022, 'Interest rates go up. Campuses shrink. The trees get a year off.'], [2022.92, 'The conveyor belt switches on.'], [2023, 'Every company is an AI company. Some of them already were.'], [2024, 'The engineers are now also software.'], [2026.6, 'One lot left. It could be yours.']].map(([y, s]) => [timeAt(y), s]).concat([[.95, matchMedia('(pointer: coarse)').matches ? 'Tap a building. Drag to move, pinch to zoom, twist to turn.' : 'Click a building. Drag to move, scroll to zoom, right-drag to turn.']])
 const ISO = new THREE.Vector3(.4, .64, .8).normalize(), HOME_T = new THREE.Vector3(7, 0, -12)
 const home = () => ({ p: ISO.clone().multiplyScalar(HOME_D * far).add(HOME_T), t: HOME_T.clone() })
@@ -248,7 +250,7 @@ function sim(dt, t) {
     firms.forEach(f => { f.goal = f.land.goal(f.past.land(date)) }); moved = true
     tmp.rotation.set(0, 0, 0)
     cities.forEach(({ own, m }) => { own.forEach((s, i) => { const k = clamp((T - s.t) / .03); tmp.position.set(s.x, s.y, s.z); tmp.rotation.set(0, s.a, 0); tmp.scale.set(1, k * (1 + Math.sin(k * 3.14) * .3), 1); tmp.updateMatrix(); m.set(i, k > 0) }) })
-    for (const [g, t] of [[belt, .115], [line, .4], [street, .4]]) { const k = clamp((T - t) / .012); g.visible = k > 0; g.scale.y = ease(k) || .001 }
+    for (const [g, t] of [[belt, BELT_UP], [line, .4], [street, .4]]) { const k = clamp((T - t) / .012); g.visible = k > 0; g.scale.y = ease(k) || .001 }
     title.set(clamp((T - .835) / .15)); const p = T > .835; if (p !== paved) { paved = p; town.pave(p) } const b = T > .8; if (b !== sold) { sold = b; title.sell(b) }
     props.time(T)
     const e = ERAS.findLast(e => T >= e[0])[1]; if ($('era').textContent !== e) $('era').textContent = e
@@ -262,9 +264,9 @@ function sim(dt, t) {
     land.set(n, [X - w, Z - l, X + w, Z + l], (up - 1) * .2 + j * .002, j ? 31 : 28, f.p.plot === .5 ? 1.2 : 1.9)
   })); land.done()
   lands = firms.filter(f => f.on && f.land.level(f.u) > 1).map(f => f.rect); lands.push(SITE)
-  // tokens: a trickle in 1993, a flood by 2026
-  surge = Math.max(0, surge - dt); const flow = clamp((T - .05) / .7) ** 1.6, live = Math.floor(50 * (T > .127) + 1050 * flow * (T > .127)), sp = 1 + flow * .6 + Math.min(surge, 1) * 3
-  tk.forEach((p, i) => { p.s = (p.s + p.v * dt * sp) % 1; if (i >= live) return tokens.setMatrixAt(i, hidden); beltPos(p.s, p.l, tmp.position); tmp.position.y += Math.min(surge, 1) * Math.abs(Math.sin(t * 9 + p.a)) * .8; tmp.rotation.set(Math.sin(p.a) * .4, p.a, Math.cos(p.a * 3) * .4); tmp.scale.setScalar(1); tmp.updateMatrix(); tokens.setMatrixAt(i, tmp.matrix) }); tokens.instanceMatrix.needsUpdate = true
+  // tokens: none until the belt switches on, then they pour out of the mint and down the avenue, a flood by 2026
+  surge = Math.max(0, surge - dt); const flow = clamp((T - BELT_ON) / (BELT_FULL - BELT_ON)), front = clamp((T - BELT_ON) / .045), live = front && Math.floor(260 + 840 * flow), sp = 1 + flow * .6 + Math.min(surge, 1) * 3
+  tk.forEach((p, i) => { p.s = (p.s + p.v * dt * sp) % 1; if (i >= live || p.s > front) return tokens.setMatrixAt(i, hidden); beltPos(p.s, p.l, tmp.position); tmp.position.y += Math.min(surge, 1) * Math.abs(Math.sin(t * 9 + p.a)) * .8; tmp.rotation.set(Math.sin(p.a) * .4, p.a, Math.cos(p.a * 3) * .4); tmp.scale.setScalar(1); tmp.updateMatrix(); tokens.setMatrixAt(i, tmp.matrix) }); tokens.instanceMatrix.needsUpdate = true
   tmp.scale.setScalar(1)
   const green = traffic.step(dt, t, lands), key = `${green.z}${green.x}`
   if (key !== lampState) { lampState = key; junctions.forEach((_, i) => { bulb.setColorAt(i * 2, col.set(green.z ? '#2fe07a' : '#ff3b2a')); bulb.setColorAt(i * 2 + 1, col.set(green.x ? '#2fe07a' : '#ff3b2a')) }); bulb.instanceColor.needsUpdate = true }
