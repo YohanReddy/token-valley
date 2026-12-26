@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Token Valley</title>
+<meta name="description" content="An interactive miniature of the AI boom, from apricot orchards to 2026.">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Interactive miniature valley. Use left and right arrow keys to visit companies."></canvas>
+<div id="labels" aria-hidden="true"></div>
+<header><h1>Token Valley</h1><p id="found"></p></header>
+<nav aria-label="Scene settings">
+  <button id="night" aria-pressed="false">Night</button>
+  <button id="stop" aria-pressed="true">Stop motion</button>
+  <button id="sound" aria-pressed="false">Sound</button>
+</nav>
+<aside id="card" hidden aria-live="polite">
+  <button id="close" aria-label="Close and return to the valley">×</button>
+  <p id="est"></p><h2 id="name"></h2><p id="line"></p><p id="worth"></p><p id="status"></p>
+  <label id="nameit" hidden>Name on the sign<input id="startup" maxlength="16" placeholder="Your startup" autocomplete="off"></label>
+  <div class="row"><button id="act" class="main"></button><button id="next">Next stop</button></div>
+</aside>
+<footer>
+  <button id="play" aria-label="Replay the valley's history">Replay</button>
+  <div id="track"><output id="year">1971</output><input id="t" type="range" min="0" max="1000" value="0" aria-label="Year"><div id="ticks"></div></div>
+  <p id="era"></p>
+</footer>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

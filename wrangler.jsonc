@@ -1,0 +1,11 @@
+{
+  "name": "tokenvalley",
+  "compatibility_date": "2026-12-26",
+  "assets": { "directory": "./dist" },
+  "workers_dev": true,
+  // The proxied DNS records for both hostnames only need to exist; these routes answer before they are used.
+  "routes": [
+    { "pattern": "tokenvalley.space/*", "zone_name": "tokenvalley.space" },
+    { "pattern": "www.tokenvalley.space/*", "zone_name": "tokenvalley.space" }
+  ]
+}
