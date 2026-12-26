@@ -22,7 +22,12 @@ import { hud } from './hud.js'
 const $ = id => document.getElementById(id)
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ease = x => x * x * (3 - 2 * x)
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+// what this visitor has done so far. Private windows may refuse to store anything; the valley works without it
+const saved = (() => { try { return JSON.parse(localStorage.getItem('tokenvalley')) || {} } catch { return {} } })()
+const keep = o => { Object.assign(saved, o); try { localStorage.setItem('tokenvalley', JSON.stringify(saved)) } catch { /* fine */ } }
 await Promise.race([document.fonts.load('700 40px "Bricolage Grotesque Variable"'), new Promise(r => setTimeout(r, 2500))])
+// let the page draw once before the heavy lifting starts
+await new Promise(r => { requestAnimationFrame(() => setTimeout(r)); setTimeout(r, 200) })
 
 // ---------- renderer
 const canvas = $('c')
@@ -34,7 +39,7 @@ renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(12, 1, 30, 1600)
 scene.background = new THREE.Color(); scene.fog = new THREE.Fog(0, 130, 300)
 const sun = new THREE.DirectionalLight(0xffe0b0, 3.2); sun.position.set(-128, 142, 74); sun.castShadow = true
-sun.shadow.mapSize.set(4096, 4096); Object.assign(sun.shadow.camera, { left: -125, right: 125, top: 112, bottom: -100, near: 1, far: 460 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .05; sun.shadow.radius = 1.6
+Object.assign(sun.shadow.camera, { left: -125, right: 125, top: 112, bottom: -100, near: 1, far: 460 }); sun.shadow.bias = -.0004; sun.shadow.normalBias = .05; sun.shadow.radius = 1.6
 renderer.shadowMap.autoUpdate = false
 const sky = new THREE.HemisphereLight(0xcfe2f5, 0x8f8a66, 1); scene.add(sun, sky)
 // a painted sky for glass and metal to reflect
@@ -48,14 +53,35 @@ composer.addPass(new RenderPass(scene, camera)); const ao = new AOPass(camera); 
 const tilt = d => new ShaderPass({ uniforms: { tDiffuse: { value: null }, px: { value: new THREE.Vector2() } }, vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 v;uniform sampler2D tDiffuse;uniform vec2 px;void main(){float b=smoothstep(.42,.66,abs(v.y-.54))*1.3;vec4 s=texture2D(tDiffuse,v)*.2;float w=.2;for(float i=1.;i<5.;i++){float k=.2*exp(-i*i*.12);vec2 o=${d}*px*i*b;s+=(texture2D(tDiffuse,v+o)+texture2D(tDiffuse,v-o))*k;w+=2.*k;}gl_FragColor=s/w;}` })
 const tx = tilt('vec2(1.,0.)'), ty = tilt('vec2(0.,1.)'); composer.addPass(tx); composer.addPass(ty); composer.addPass(new OutputPass())
 const HOME_D = 330
-let fit = 1, far = 1, quality = 1, slow = 0
+let fit = 1, far = 1
+// Four levels of finish. Phones start on the second; anything that cannot keep up moves down until it can.
+const TIERS = [{ res: 1, shadow: 4096, aa: 4, hz: 30 }, { res: .87, shadow: 2048, aa: 4, hz: 30 }, { res: .75, shadow: 2048, aa: 2, hz: 12, flat: true }, { res: .6, shadow: 1024, aa: 0, hz: 6, flat: true, bare: true }]
+const BEST = matchMedia('(pointer: coarse)').matches ? 1 : 0
+let tier = BEST
+function finish(n) {
+  tier = n; const q = TIERS[n], s = sun.shadow
+  s.mapSize.set(q.shadow, q.shadow); if (s.map) { s.map.dispose(); s.map = null } renderer.shadowMap.needsUpdate = true
+  for (const t of [composer.renderTarget1, composer.renderTarget2]) if (t.samples !== q.aa) { t.samples = q.aa; t.dispose() }
+  tx.enabled = ty.enabled = !q.flat; ao.enabled = !q.bare; resize()
+}
+// Judged on the median of about a second of frames, so one hiccup changes nothing. If the lowest level is no faster than
+// the first, the browser is holding the frame rate down (battery saver, background window), so the good picture comes back.
+let times = [], spent = 0, wait = 1, before = 0, settled = false
+function pace(raw) {
+  if (settled || raw > 1) return
+  times.push(raw); spent += raw; if (times.length < 12 || spent < .9) return
+  const m = times.sort((a, b) => a - b)[times.length >> 1]; times = []; spent = 0
+  if (wait) return void wait--; if (m < .024) return
+  before ||= m
+  if (tier < TIERS.length - 1) { finish(tier + 1); wait = 1 } else { settled = true; if (m > before * .85) finish(BEST) }
+}
 function resize() {
-  const w = innerWidth, h = innerHeight, d = Math.min(devicePixelRatio, 1.5) * quality
+  const w = innerWidth, h = innerHeight, d = Math.max(Math.min(devicePixelRatio, 1.5) * TIERS[tier].res, .75)
   renderer.setPixelRatio(d); renderer.setSize(w, h, false); composer.setPixelRatio(d); composer.setSize(w, h)
   camera.aspect = w / h; camera.updateProjectionMatrix(); tx.uniforms.px.value.set(1 / w, 1 / h); ty.uniforms.px.value.set(1 / w, 1 / h)
   fit = clamp(1.45 / camera.aspect, 1, 1.25); far = clamp(1.4 / camera.aspect, 1, 1.9); controls.maxDistance = Math.max(440 * fit, HOME_D * far)
 }
-resize(); addEventListener('resize', () => { resize(); if (!focus && !intro) fly(home()) })
+finish(BEST); addEventListener('resize', () => { resize(); if (!focus && !intro) fly(home()) })
 
 // ---------- world
 const town = buildCity(scene); const belt = buildBelt(scene), { line, train } = buildRail(scene), street = furniture(scene); const title = buildTitle(scene, (x, z, h) => crane(scene, x, z, h)); const gates = gateways(); scene.add(gates)
@@ -131,8 +157,15 @@ const frus = new THREE.Frustum(), ball = new THREE.Sphere(), pools = []
 class Pool {
   constructor(geo, items, rad) { this.m = inst(geo, mat, Math.max(1, items.length)); this.items = items; this.rad = rad; this.mx = items.map(() => new THREE.Matrix4()); this.on = items.map(() => false); pools.push(this) }
   set(i, on) { this.on[i] = on; if (on) this.mx[i].copy(tmp.matrix) }
-  cull() { let n = 0; ball.radius = this.rad; this.items.forEach((s, i) => { if (!this.on[i]) return; ball.center.set(s.x, 3, s.z); if (frus.intersectsSphere(ball)) this.m.setMatrixAt(n++, this.mx[i]) }); this.m.count = n; this.m.instanceMatrix.needsUpdate = true }
+  cull() { let n = 0; ball.radius = this.rad; const thin = TIERS[tier].bare && this === trees; this.items.forEach((s, i) => { if (!this.on[i] || thin && i % 3 === 0) return; ball.center.set(s.x, 3, s.z); if (frus.intersectsSphere(ball)) this.m.setMatrixAt(n++, this.mx[i]) }); this.m.count = n; this.m.instanceMatrix.needsUpdate = true }
 }
+// a campus off screen should not cost anything either, including in the shadow map. The margin leaves room for its shadow
+const reach = firms.map(f => Math.hypot(f.p.w, f.p.d) / 2 + f.top * 1.1 + 2)
+function look() {
+  camera.updateMatrixWorld(); frus.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+  firms.forEach((f, i) => { ball.center.set(f.p.x, 2, f.p.z); ball.radius = reach[i]; const v = f.on && frus.intersectsSphere(ball); if (v !== f.group.visible) { f.group.visible = v; renderer.shadowMap.needsUpdate = true } })
+}
+const inView = (x, z, r) => { ball.center.set(x, 1, z); ball.radius = r; return frus.intersectsSphere(ball) }
 const trees = new Pool(tree.geo(), spots, 9)
 const cities = BLOCKS.map((f, k) => { const own = lots.filter(p => p.k === k), kit = new Kit(40 + k); f(kit); return { own, m: new Pool(kit.geo(), own, 22) } })
 // tower cranes over every building site
@@ -143,7 +176,7 @@ const tk = [...Array(1100)].map((_, i) => { tokens.setColorAt(i, col.set(['#ffc2
 
 // cars, vans, lorries, robotaxis, buses
 const veh = [[fn => PT.carBody(fn, '#ffffff', 0), 150], [fn => PT.carBody(fn, '#ffffff', 1), 80], [fn => PT.van(fn, '#ffffff', 0, 0, 0, 0), 34], [fn => PT.robotaxi(fn, 0, 0, 0, 0), 40], [fn => fn.at(0, 0, 0, 0, () => PT.truck(fn, 0, 0, 0, '#2b2f35', '#f4f3ef', q => { q.logo('nvidia-color', .56, .03, '#76b900', -.95, .06, 0); q.logo('nvidia-text', .36, .03, '#16181a', .35, .16, 0, { max: 1.7 }) }, 0), .86), 14], [fn => fn.at(0, 0, 0, 0, () => PT.truck(fn, 0, 0, 0, '#232f3e', '#2f9fd6', q => q.logo('aws', .7, .03, '#ffffff', 0, .05, 0), 0), .86), 12]]
-const VN = veh.reduce((a, v) => a + v[1], 0), traffic = makeTraffic(VN), carC = ['#f4f2ec', '#c8372b', '#f4f2ec', '#e3a91c', '#2f66b0', '#50565f', '#d9d6cc', '#2f7d5c', '#23272d'], vm = veh.map(([fn, n], j) => { const k = new Kit(1); fn(k); const m = inst(k.geo(), mat, n); if (j < 3) for (let i = 0; i < n; i++) m.setColorAt(i, col.set(j === 2 ? ['#e3a91c', '#7a4a3a', '#f4f2ec', '#2f66b0'][i % 4] : carC[i % 9])); return m })
+const VN = veh.reduce((a, v) => a + v[1], 0), traffic = makeTraffic(VN), carC = ['#f4f2ec', '#c8372b', '#f4f2ec', '#e3a91c', '#2f66b0', '#50565f', '#d9d6cc', '#2f7d5c', '#23272d'], vm = veh.map(([fn, n], j) => { const k = new Kit(1); fn(k); const m = inst(k.geo(), mat, n); if (j < 3) { m.userData.paint = [...Array(n)].map((_, i) => new THREE.Color(j === 2 ? ['#e3a91c', '#7a4a3a', '#f4f2ec', '#2f66b0'][i % 4] : carC[i % 9])); m.userData.paint.forEach((c, i) => m.setColorAt(i, c)) } return m })
 const seat = []; veh.forEach(([, n], j) => { for (let i = 0; i < n; i++) seat.push([j, i]) }); for (let i = seat.length; i-- > 1;) { const j = Math.floor(r() * (i + 1)); [seat[i], seat[j]] = [seat[j], seat[i]] }
 // one lamp cluster per junction arm, recoloured as the phase changes
 const junctions = NS.flatMap(x => EW.map(z => [x, z])).filter(([x, z]) => Math.abs(x) < 110 && Math.abs(z) < 105 && !inSite(x, z, 3) && !inSuper(x, z, 1))
@@ -172,7 +205,8 @@ const blimp = new THREE.Group(); { const e = new THREE.SphereGeometry(1, 24, 14)
 const heli = new Kit(1).ball(.8, '#23272a', 0, 0, 0).box(2.2, .25, .25, '#23272a', -1.5, .1, 0).box(.12, .9, .4, '#8bc34a', -2.5, .1, 0).ball(.5, '#9fd4d8', .45, .05, 0).box(.03, 1.6, .03, '#222', 0, -2.2, 0).box(.9, .7, .9, '#8bc34a', 0, -2.9, 0).build(); const rotor = new Kit(1).box(4.2, .05, .24, '#d8d2c8', 0, .85, 0).box(.24, .05, 4.2, '#d8d2c8', 0, .85, 0).build(); heli.add(rotor); scene.add(heli)
 
 // ---------- state
-let T = 0, target = 0, shown = -1, intro = !calm, introT = 0, birth = 0, focus = null, night = 0, nightTo = 0, stopMotion = !calm, simT = 0, acc = 0, surge = 0, cam = null, hover = null
+const back = calm || !!saved.seen // returning visitors land in the present
+let T = 0, target = 0, shown = -1, intro = !back, introT = 0, birth = 0, focus = null, night = 0, nightTo = 0, stopMotion = !calm, simT = 0, acc = 1 / 12, shade = 1, surge = 0, cam = null, hover = null
 // built for a paper nobody read, idle for five years
 const BELT_UP = timeAt(2017), BELT_ON = timeAt(2022.92), BELT_FULL = timeAt(2026)
 const ERAS = [[1971, 'Apricot orchards, as far as you can see. The land is worth what the fruit is worth.'], [1975, 'Two hobby projects move in. The farmers are not worried.'], [1993, 'Someone plants a graphics card.'], [1998, 'Search engines, stock options, parking lots.'], [2000.3, 'The bubble pops. The apricots come back.'], [2003, 'Everyone is moving fast. Things are breaking.'], [2008.3, 'Banks fall over. Campuses hand back the good lawn.'], [2010, 'Everything is an API. The orchard is parking.'], [2015, 'A small research non-profit moves in.'], [2017, 'Somebody publishes a paper about attention. Nobody pays any.'], [2021, 'A few people leave to worry about it professionally.'], [2022, 'Interest rates go up. Campuses shrink. The trees get a year off.'], [2022.92, 'The conveyor belt switches on.'], [2023, 'Every company is an AI company. Some of them already were.'], [2024, 'The engineers are now also software.'], [2026.6, 'One lot left. It could be yours.']].map(([y, s]) => [timeAt(y), s]).concat([[.95, matchMedia('(pointer: coarse)').matches ? 'Tap a building. Drag to move, pinch to zoom, twist to turn.' : 'Click a building. Drag to move, scroll to zoom, right-drag to turn.']])
@@ -184,7 +218,7 @@ function open(i) {
   const f = firms[i]; if (target < f.t + .01) target = Math.min(1, f.t + .03)
   endIntro(); focus = i; props.focus(firms[i]); document.body.classList.add('open')
   $('est').textContent = f.id === 'yours' ? 'Est. any minute now' : `Est. ${Math.floor(f.year)}, ${f.p.district.name}`
-  $('name').textContent = f.id === 'yours' ? $('startup').value.trim() || f.name : f.name; $('line').textContent = f.line; $('status').textContent = f.id === 'yours' ? funding() : f.status; $('act').textContent = f.verb; $('nameit').hidden = f.id !== 'yours'
+  $('name').textContent = f.id === 'yours' ? $('startup').value.trim() || f.name : f.name; $('line').textContent = f.line; $('status').textContent = f.id === 'yours' ? funding() : f.status; $('act').textContent = f.verb; $('nameit').hidden = $('dm').hidden = f.id !== 'yours'
   worth(); const c = $('card'); if (c.hidden) c.hidden = false
   const small = innerWidth < 700, g = f.land.goal(f.past.land(dateAt(Math.max(target, f.t)))), [bx, bz] = f.land.pose(g), [x0, z0, x1, z1] = f.land.rect(g), tgt = new THREE.Vector3(f.p.x + lerp(bx, (x0 + x1) / 2, .75), f.h * (small ? .1 : f.p.plot >= 2 ? .15 : .35), f.p.z + lerp(bz, (z0 + z1) / 2, .75))
   const dir = ISO, u = g / f.land.top, full = { 4: 2.35, 2: 1.95, 1: 1.2, .5: .85 }[f.p.plot], dist = (small ? 125 : 98) * lerp(Math.min(.95, full), full, u)
@@ -198,23 +232,33 @@ const LEVELS = ['Pre-revenue. Pre-product. Pre-seed.', 'Seed round: $4M on a nap
 const funding = () => LEVELS[firms.at(-1).o.level]
 function act(i) {
   const f = firms[i], lv = f.o.level; f.act(); f.hop = 1; audio.pop(i)
-  if (f.id === 'yours') { $('status').textContent = lv === 8 ? 'Down round. Back to the garage. It was about the journey.' : funding() }
-  if (!f.found) { f.found = true; props.found(firms.filter(f => f.found).length) }
+  if (f.id === 'yours') { keep({ level: f.o.level }); $('status').textContent = lv === 8 ? 'Down round. Back to the garage. It was about the journey.' : funding() }
+  if (!f.found) { f.found = true; const all = firms.filter(f => f.found); props.found(all.length); keep({ found: all.map(f => f.id) }) }
 }
 function close() { if (focus === null) return; focus = null; props.focus(null); $('card').hidden = true; document.body.classList.remove('open'); fly(home()) }
-function endIntro() { if (intro) { intro = false; controls.enabled = true } }
+let skipped = 0
+function setIntro(on) { intro = on; controls.enabled = !on; document.body.classList.toggle('intro', on); $('playname').textContent = on ? 'Skip' : 'Replay'; $('play').setAttribute('aria-label', on ? 'Skip the intro' : 'Replay the valley’s history') }
+function endIntro() { if (intro) { setIntro(false); skipped = performance.now(); keep({ seen: true }) } }
+function skip() { endIntro(); target = 1; fly(home()) }
 const visit = d => open(focus === null ? (d > 0 ? 0 : N - 1) : (focus + d + N) % N)
 
 // ---------- controls
 $('act').onclick = () => act(focus); $('next').onclick = () => visit(1); $('close').onclick = () => { close(); canvas.focus() }
 $('t').oninput = e => { const was = intro; endIntro(); if (was) fly(home()); target = e.target.value / 1000 }
-$('play').onclick = () => { focus = null; props.focus(null); $('card').hidden = true; document.body.classList.remove('open'); cam = null; T = target = 0; introT = 0; intro = true }
+$('play').onclick = () => { if (intro) return skip(); if (performance.now() - skipped < 700) return /* a double click on Skip */; focus = null; props.focus(null); $('card').hidden = true; document.body.classList.remove('open'); cam = null; T = target = 0; introT = 0; setIntro(true) }
 $('night').onclick = e => { nightTo = 1 - nightTo; e.currentTarget.setAttribute('aria-pressed', !!nightTo); document.body.classList.toggle('night', !!nightTo) }
 $('stop').onclick = e => { stopMotion = !stopMotion; e.currentTarget.setAttribute('aria-pressed', stopMotion) }; $('stop').setAttribute('aria-pressed', stopMotion)
 $('sound').onclick = e => e.currentTarget.setAttribute('aria-pressed', audio.toggle())
-$('startup').oninput = e => { const n = e.target.value.trim(); firms.at(-1).o.name(n); $('name').textContent = n || 'Your startup' }
-addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') visit(1); else if (e.key === 'ArrowLeft') visit(-1); else if (e.key === 'Escape') close(); else if ((e.key === 'Enter' || e.key === ' ') && focus !== null && e.target === canvas) { e.preventDefault(); act(focus) } })
-const props = hud(firms); props.found(0)
+const DM = '1415181839241785349' // @yohannreddy's account number, which X's compose link needs
+function christen() { const n = $('startup').value.trim(); firms.at(-1).o.name(n); $('dm').href = `https://x.com/messages/compose?recipient_id=${DM}&text=${encodeURIComponent(`Hi Yohan! I'd like to add ${n || 'my startup'} to Token Valley.\n\nWebsite: \nWhat it does: `)}`; return n }
+$('startup').oninput = () => { const n = christen(); $('name').textContent = n || 'Your startup'; keep({ name: n }) }
+addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') visit(1); else if (e.key === 'ArrowLeft') visit(-1); else if (e.key === 'Escape') intro ? skip() : close(); else if ((e.key === 'Enter' || e.key === ' ') && focus !== null && e.target === canvas) { e.preventDefault(); act(focus) } })
+const props = hud(firms)
+// pick up where they left off
+if (Array.isArray(saved.found)) firms.forEach(f => { f.found = saved.found.includes(f.id) })
+if (typeof saved.name === 'string') $('startup').value = saved.name.slice(0, 16)
+if (saved.level > 0 && saved.level <= 8) firms.at(-1).o.level = Math.floor(saved.level)
+christen(); setIntro(intro); props.found(firms.filter(f => f.found).length)
 
 const ray = new THREE.Raycaster(), m2 = new THREE.Vector2(), label = document.createElement('span'); label.hidden = true; $('labels').append(label)
 const dam = new THREE.Mesh(new THREE.BoxGeometry(66, TITLE_H, 34), new THREE.MeshBasicMaterial({ visible: false })); dam.position.set(SITE_C[0], TITLE_H / 2, SITE_C[1]); dam.userData.dam = true; scene.add(dam)
@@ -225,7 +269,7 @@ canvas.addEventListener('pointermove', e => { if (e.pointerType === 'touch' || e
 canvas.addEventListener('pointerleave', () => { hover = null })
 canvas.addEventListener('pointerup', e => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return
-  if (intro) { endIntro(); target = 1; fly(home()); return }
+  if (intro) return skip()
   const h = pick(e); if (!h) return close()
   if (h.dam) { surge = 4; audio.whoosh(); return }
   if (focus !== h.i) open(h.i); act(h.i)
@@ -240,7 +284,7 @@ function sim(dt, t) {
     if (want && !f.on) { f.on = true; burst(f.group, 0, .5, 0, 26, ['#ffffff', '#e8e4da', '#ffd23e'], 1.3); audio.pop(i) }
     f.v += ((want - f.s) * 130 - f.v * 11) * Math.min(dt, .05); f.s += f.v * Math.min(dt, .05); if (!want && f.s < .02) { f.s = 0; f.v = 0; f.on = false }
     f.hop = Math.max(0, f.hop - dt * 2.4); const h = Math.sin(f.hop * Math.PI) * .08 + (hover === i ? .03 : 0), s = Math.max(.001, f.s)
-    f.group.visible = f.on; f.group.scale.set(lerp(.8, 1, s) - h * .5, s + h, lerp(.8, 1, s) - h * .5); if (f.on) f.tick(dt, t)
+    f.group.scale.set(lerp(.8, 1, s) - h * .5, s + h, lerp(.8, 1, s) - h * .5); if (f.on) f.tick(dt, t)
   })
   let moved = false
   // companies ease towards the land they can afford; one that has just arrived simply starts there
@@ -256,7 +300,7 @@ function sim(dt, t) {
     const e = ERAS.findLast(e => T >= e[0])[1]; if ($('era').textContent !== e) $('era').textContent = e
   }
   settleLand(); if (moved) { spots.forEach((s, i) => { const q = s.f, k = q ? T < q.t - .02 ? 1 : clamp(Math.max(q.rect[0] - s.x, s.x - q.rect[2], q.rect[1] - s.z, s.z - q.rect[3]) / .9 - .35) : clamp((s.gone - T) / .025); tmp.position.set(s.x, s.y, s.z); tmp.rotation.set((1 - k) * 1.2, s.a, 0); tmp.scale.setScalar(Math.max(.0001, s.s * k)); tmp.updateMatrix(); trees.set(i, k > 0) }); if (focus !== null) worth() }
-  camera.updateMatrixWorld(); frus.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); pools.forEach(p => p.cull())
+  look(); pools.forEach(p => p.cull())
   // one slab per block bought; a new one comes up under the whole street at once, never part of the way across
   firms.forEach((f, i) => f.land.regions.forEach((full, j) => {
     const up = j ? clamp((f.u - j) * 6) : 1, n = i * 3 + j; if (!f.on || !up) return land.hide(n)
@@ -266,20 +310,20 @@ function sim(dt, t) {
   lands = firms.filter(f => f.on && f.land.level(f.u) > 1).map(f => f.rect); lands.push(SITE)
   // tokens: none until the belt switches on, then they pour out of the mint and down the avenue, a flood by 2026
   surge = Math.max(0, surge - dt); const flow = clamp((T - BELT_ON) / (BELT_FULL - BELT_ON)), front = clamp((T - BELT_ON) / .045), live = front && Math.floor(260 + 840 * flow), sp = 1 + flow * .6 + Math.min(surge, 1) * 3
-  tk.forEach((p, i) => { p.s = (p.s + p.v * dt * sp) % 1; if (i >= live || p.s > front) return tokens.setMatrixAt(i, hidden); beltPos(p.s, p.l, tmp.position); tmp.position.y += Math.min(surge, 1) * Math.abs(Math.sin(t * 9 + p.a)) * .8; tmp.rotation.set(Math.sin(p.a) * .4, p.a, Math.cos(p.a * 3) * .4); tmp.scale.setScalar(1); tmp.updateMatrix(); tokens.setMatrixAt(i, tmp.matrix) }); tokens.instanceMatrix.needsUpdate = true
+  tokens.count = live || 0; tk.forEach((p, i) => { p.s = (p.s + p.v * dt * sp) % 1; if (i >= live || p.s > front) return tokens.setMatrixAt(i, hidden); beltPos(p.s, p.l, tmp.position); tmp.position.y += Math.min(surge, 1) * Math.abs(Math.sin(t * 9 + p.a)) * .8; tmp.rotation.set(Math.sin(p.a) * .4, p.a, Math.cos(p.a * 3) * .4); tmp.scale.setScalar(1); tmp.updateMatrix(); tokens.setMatrixAt(i, tmp.matrix) }); tokens.instanceMatrix.needsUpdate = true
   tmp.scale.setScalar(1)
   const green = traffic.step(dt, t, lands), key = `${green.z}${green.x}`
   if (key !== lampState) { lampState = key; junctions.forEach((_, i) => { bulb.setColorAt(i * 2, col.set(green.z ? '#2fe07a' : '#ff3b2a')); bulb.setColorAt(i * 2 + 1, col.set(green.x ? '#2fe07a' : '#ff3b2a')) }); bulb.instanceColor.needsUpdate = true }
-  traffic.cars.forEach((c, i) => { const [j, q] = seat[i], m = vm[j]; if ((i * 37 % VN) / VN > .12 + T || (j > 2 && T < .7)) return m.setMatrixAt(q, hidden); tmp.position.set(c.x, .02, c.z); tmp.rotation.set(0, c.a, 0); tmp.scale.setScalar(Math.max(.001, c.k)); tmp.updateMatrix(); m.setMatrixAt(q, tmp.matrix) }); vm.forEach(m => m.instanceMatrix.needsUpdate = true)
+  vm.forEach(m => { m.count = 0 }); traffic.cars.forEach((c, i) => { const [j, s] = seat[i], m = vm[j]; if ((i * 37 % VN) / VN > .12 + T || (j > 2 && T < .7) || !inView(c.x, c.z, 4)) return; const q = m.count++; if (j < 3) m.setColorAt(q, m.userData.paint[s]); tmp.position.set(c.x, .02, c.z); tmp.rotation.set(0, c.a, 0); tmp.scale.setScalar(Math.max(.001, c.k)); tmp.updateMatrix(); m.setMatrixAt(q, tmp.matrix) }); vm.forEach((m, j) => { m.instanceMatrix.needsUpdate = true; if (j < 3) m.instanceColor.needsUpdate = true })
   tmp.scale.setScalar(1)
   cranes.forEach(c => { c.g.visible = T > c.l.t + .02; c.tg.rotation.y = Math.sin(t * .22 + c.o) * 1.5 + c.o })
   title.cranes.forEach((c, i) => { c.tg.rotation.y = Math.sin(t * .25 + i * 2) * 1.2 + (i === 2 ? 2.6 : .3) })
   train.visible = T > .42; train.position.x = (t * 9 % 330) - 165 + 10
   walkers.forEach(w => { w.p += w.v * dt; if (w.p > 90 || w.p < -90) w.v *= -1; const x = w.ns ? w.c : w.p, z = w.ns ? w.p : w.c; w.m.visible = T > .8 && !lands.some(q => x > q[0] && x < q[2] && z > q[1] && z < q[3]); w.m.position.set(x, .12 + Math.abs(Math.sin(t * 6 + w.o)) * .16, z); w.m.rotation.set(0, w.ns ? w.v > 0 ? 0 : Math.PI : w.v > 0 ? Math.PI / 2 : -Math.PI / 2, Math.sin(t * 6 + w.o) * .09) })
   for (let i = 0; i < 26; i++) { const f = i % 2, a = t * (.13 + f * .03) + f * 3 + (i >> 1) * .07, q = (i >> 1) * 1.1; tmp.position.set((f ? 30 : -20) + Math.cos(a) * (52 + q), 27 + Math.sin(i * 7) * 1.6 + f * 5, 10 + Math.sin(a) * (38 + q)); tmp.rotation.set(0, -a, Math.sin(t * 7 + i) * .25); tmp.scale.set(.6, .6 + Math.sin(t * 9 + i) * .5, .6); tmp.updateMatrix(); birds.setMatrixAt(i, tmp.matrix) } birds.instanceMatrix.needsUpdate = true; tmp.scale.setScalar(1)
-  ps.forEach((p, i) => { const m = guys[i % 6], n = Math.floor(i / 6); if (p.k > .06 + T) return m.setMatrixAt(n, hidden); p.p += p.v * dt; if (p.p > 112 || p.p < -108) p.v *= -1; const x = p.ns ? p.c : p.p, z = p.ns ? p.p : p.c; if (lands.some(q => x > q[0] && x < q[2] && z > q[1] && z < q[3])) return m.setMatrixAt(n, hidden); tmp.position.set(x, .11 + Math.abs(Math.sin(t * 7 + i)) * .06, z); tmp.rotation.set(0, p.ns ? p.v > 0 ? 0 : Math.PI : p.v > 0 ? Math.PI / 2 : -Math.PI / 2, Math.sin(t * 7 + i) * .06); tmp.updateMatrix(); m.setMatrixAt(n, tmp.matrix) }); guys.forEach(m => m.instanceMatrix.needsUpdate = true)
-  parts.forEach((p, i) => { if (!p) return; p.l -= dt; if (p.l <= 0) { parts[i] = null; return P.setMatrixAt(i, hidden) } p.vy -= 13 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; tmp.position.set(p.x, p.y, p.z); tmp.rotation.set(p.r + t * 5, p.r, t * 4); tmp.scale.setScalar(Math.min(1, p.l * 1.5)); tmp.updateMatrix(); P.setMatrixAt(i, tmp.matrix) }); P.instanceMatrix.needsUpdate = true
-  drops.forEach((d, i) => { if (!d) return; const p = firms[i].spot, fl = p.y; d.y = Math.max(fl, d.y - dt * 9); if (d.y === fl) { d.l -= dt * .7; if (d.l > .9 && d.l + dt * .7 >= 1) firms[i].hop = 1 } tmp.position.set(p.x, d.y, p.z + 1); tmp.rotation.set(0, Math.sin(t + i), d.y > fl ? Math.sin(t * 3 + i) * .15 : 0); tmp.scale.setScalar(Math.max(.001, Math.min(1, d.l * 3))); tmp.updateMatrix(); crates.setMatrixAt(i, tmp.matrix); if (d.l <= 0) { drops[i] = null; crates.setMatrixAt(i, hidden) } }); crates.instanceMatrix.needsUpdate = true
+  guys.forEach(m => { m.count = 0 }); ps.forEach((p, i) => { const m = guys[i % 6]; if (p.k > .06 + T) return; p.p += p.v * dt; if (p.p > 112 || p.p < -108) p.v *= -1; const x = p.ns ? p.c : p.p, z = p.ns ? p.p : p.c; if (!inView(x, z, 2) || lands.some(q => x > q[0] && x < q[2] && z > q[1] && z < q[3])) return; tmp.position.set(x, .11 + Math.abs(Math.sin(t * 7 + i)) * .06, z); tmp.rotation.set(0, p.ns ? p.v > 0 ? 0 : Math.PI : p.v > 0 ? Math.PI / 2 : -Math.PI / 2, Math.sin(t * 7 + i) * .06); tmp.updateMatrix(); m.setMatrixAt(m.count++, tmp.matrix) }); guys.forEach(m => m.instanceMatrix.needsUpdate = true)
+  P.count = parts.some(Boolean) ? 500 : 0; parts.forEach((p, i) => { if (!p) return; p.l -= dt; if (p.l <= 0) { parts[i] = null; return P.setMatrixAt(i, hidden) } p.vy -= 13 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; tmp.position.set(p.x, p.y, p.z); tmp.rotation.set(p.r + t * 5, p.r, t * 4); tmp.scale.setScalar(Math.min(1, p.l * 1.5)); tmp.updateMatrix(); P.setMatrixAt(i, tmp.matrix) }); P.instanceMatrix.needsUpdate = true
+  crates.count = drops.some(Boolean) ? N : 0; drops.forEach((d, i) => { if (!d) return; const p = firms[i].spot, fl = p.y; d.y = Math.max(fl, d.y - dt * 9); if (d.y === fl) { d.l -= dt * .7; if (d.l > .9 && d.l + dt * .7 >= 1) firms[i].hop = 1 } tmp.position.set(p.x, d.y, p.z + 1); tmp.rotation.set(0, Math.sin(t + i), d.y > fl ? Math.sin(t * 3 + i) * .15 : 0); tmp.scale.setScalar(Math.max(.001, Math.min(1, d.l * 3))); tmp.updateMatrix(); crates.setMatrixAt(i, tmp.matrix); if (d.l <= 0) { drops[i] = null; crates.setMatrixAt(i, hidden) } }); crates.instanceMatrix.needsUpdate = true
   gates.visible = T > .55; gond.visible = T > .4; cabins.forEach((c, i) => { const u = (t * .035 + i / 3) % 1; cable.getPoint(u < .5 ? u * 2 : 2 - u * 2, c.position); c.rotation.z = Math.sin(t * 1.5 + i) * .07 })
   blimp.visible = T > .45; { const a = t * .06 + 1.9; blimp.position.set(10 + Math.cos(a) * 46, 22 + Math.sin(t * .6) * .4, -78 + Math.sin(a) * 6); blimp.rotation.y = -Math.cos(a) * .25 + (Math.sin(a) > 0 ? Math.PI : 0) }
   // delivery run: roof -> customer -> roof
@@ -291,15 +335,13 @@ function light() {
   const n = ease(night); scene.background.lerpColors(dayC, nightC, n); scene.fog.color.copy(scene.background); sun.color.lerpColors(sunD, sunN, n); sun.intensity = lerp(3.7, 1.25, n); sky.color.lerpColors(skyD, skyN, n); sky.intensity = lerp(.95, .95, n); scene.environmentIntensity = lerp(.5, .24, n)
   shared.uNight.value = n * 1.15; shared.uGlow.value = lerp(.12, 1.1, n); signMats.forEach(m => m.emissiveIntensity = lerp(.12, .7, n)); tokens.material.emissiveIntensity = lerp(.12, .9, n)
 }
-const clock = new THREE.Clock(), INTRO = 30
-let nightWas = -1
-if (calm) { T = target = 1; firms.forEach(f => { f.s = 1; f.on = true }) }
+const INTRO = 30
+let nightWas = -1, last = performance.now()
+if (back) { T = target = 1; firms.forEach(f => { f.s = 1; f.on = true }) }
 { const h = home(); camera.position.copy(h.p); controls.target.copy(h.t) }
 function frame() {
-  const raw = clock.getDelta(), dt = Math.min(raw, .1)
-  // drop resolution on slower GPUs instead of dropping frames (long gaps are a hidden tab, not a slow one)
-  if (raw < .25) { slow = raw > .024 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && quality > .5) { quality -= .17; slow = 0; resize() } }
-   audio.tick(dateAt(T), nightTo); scene.fog.near = 1200 * fit; scene.fog.far = 2600 * fit
+  const now = performance.now(), raw = (now - last) / 1000, dt = Math.min(raw, .1)
+  last = now; pace(raw); shade += raw; audio.tick(dateAt(T), nightTo); scene.fog.near = 1200 * fit; scene.fog.far = 2600 * fit
   if (intro) {
     introT += dt / INTRO; target = clamp(introT * 1.06); controls.enabled = false
     const u = clamp(introT); let i = path.findIndex(p => p[0] >= u); i = Math.max(1, i); const a = path[i - 1], b = path[i], k = ease((u - a[0]) / (b[0] - a[0])), h = home(), at = q => q[2] ? new THREE.Vector3(...q[2]) : h.t
@@ -310,10 +352,10 @@ function frame() {
     // panning stops well before the last block; the offset moves with it, so the angle never jumps
     if (!cam) { const c = controls.target, room = Math.max(0, 400 - camera.position.distanceTo(c)) * .2, x = clamp(c.x, -92 - room, 88 + room), z = clamp(c.z, -58 - room, 78 + room); camera.position.x += x - c.x; camera.position.z += z - c.z; camera.position.y -= c.y * (focus === null ? 1 : 0); c.set(x, focus === null ? 0 : c.y, z) }
   }
-  acc += dt; const st = stopMotion ? 1 / 12 : 0; if (acc >= st) { simT += acc; sim(acc, simT); acc = 0; renderer.shadowMap.needsUpdate = true }
+  acc += dt; const st = stopMotion ? 1 / 12 : 0; if (acc >= st) { simT += acc; sim(acc, simT); acc = 0; if (shade > 1 / TIERS[tier].hz - .004) { shade = 0; renderer.shadowMap.needsUpdate = true } } else look()
   if (night !== nightTo) night = calm ? nightTo : clamp(night + Math.sign(nightTo - night) * dt * 1.2); if (night !== nightWas) { nightWas = night; light() }
   if (hover !== null && firms[hover].on && focus !== hover) { const f = firms[hover]; v3.copy(f.spot); v3.y += 2; v3.project(camera); label.hidden = false; label.textContent = f.id === 'yours' ? $('startup').value.trim() || f.name : `${f.name}, ${priced(f)}`; label.style.transform = `translate(${(v3.x * .5 + .5) * innerWidth}px,${(.5 - v3.y * .5) * innerHeight}px) translate(-50%,-100%)` } else label.hidden = true
   composer.render()
 }
 renderer.setAnimationLoop(frame)
-if (import.meta.env.DEV) window.valley = { firms, open, act, close, renderer, camera, controls, jump(t) { endIntro(); cam = null; T = target = t; const h = home(); camera.position.copy(h.p); controls.target.copy(h.t); for (let i = 0; i < 40; i++) { simT += .05; sim(.05, simT) } }, step(n = 40) { for (let i = 0; i < n; i++) { simT += .05; sim(.05, simT) } renderer.shadowMap.needsUpdate = true; composer.render() }, look(x, z, d = 90, y = 2) { endIntro(); cam = null; controls.target.set(x, y, z); camera.position.copy(ISO).multiplyScalar(d).add(controls.target); renderer.shadowMap.needsUpdate = true }, scene, sun, sky, ao, composer, frame }
+if (import.meta.env.DEV) window.valley = { firms, open, act, close, renderer, camera, controls, jump(t) { endIntro(); cam = null; T = target = t; const h = home(); camera.position.copy(h.p); controls.target.copy(h.t); for (let i = 0; i < 40; i++) { simT += .05; sim(.05, simT) } }, step(n = 40) { for (let i = 0; i < n; i++) { simT += .05; sim(.05, simT) } renderer.shadowMap.needsUpdate = true; composer.render() }, look(x, z, d = 90, y = 2) { endIntro(); cam = null; controls.target.set(x, y, z); camera.position.copy(ISO).multiplyScalar(d).add(controls.target); renderer.shadowMap.needsUpdate = true }, scene, sun, sky, ao, composer, frame, finish, get tier() { return tier } }

@@ -23,10 +23,14 @@ Company names, logos and mascots belong to their owners. They are used here for 
 - `src/kit.js` – geometry kit, painted surface textures, facades, lettering
 - `src/parts.js` – shared pieces: trees, cars, people, signs, roof equipment
 - `src/ao.js` – contact shadows
-- `src/main.js` – timeline, camera, light, simulation, input
+- `src/main.js` – timeline, camera, light, simulation, input, saved progress, and the four quality levels slow devices step down through
 - `src/music.js` – the theme: an original tune whose arrangement follows the timeline, tape-stopping at each crash. Played live, no audio files
 - `src/hud.js` – the sticker logo and the timeline, a strip of valley that gets built as you drag
 - `src/audio.js` – sound effects and the Sound button
+
+## Good to know
+- Gags found, the startup's name and its floors are kept in the browser (`localStorage`, key `tokenvalley`). Returning visitors skip the intro. Clear that key to see it again
+- The startup lot opens an X message to @yohannreddy. The account number is `DM` in `src/main.js`
 
 ## Status lines
 Checked 26 December 2026 against OfficeChai (Nov 2026), AI Funding Tracker (20 Dec 2026) and launch-day IPO coverage. Private valuations are press-reported and trackers disagree on some (Perplexity $21B vs $35B, Cognition $48B vs $78B).

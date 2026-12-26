@@ -86,8 +86,30 @@ export const mat = uber()
 
 // ---------- kit
 const C = new THREE.Color(), M4 = new THREE.Matrix4(), N3 = new THREE.Matrix3(), V = new THREE.Vector3()
+// Triangles share corners wherever position and normal agree, which more than halves what the GPU has to store and transform.
+const plainIndex = n => { const a = new Uint32Array(n); for (let i = 0; i < n; i++) a[i] = i; return new THREE.BufferAttribute(a, 1) }
+function weld(g) {
+  const p = g.attributes.position.array, n = g.attributes.normal.array, N = p.length / 3, size = 2 ** Math.ceil(Math.log2(N * 2 + 2)), table = new Int32Array(size).fill(-1), index = new Uint32Array(N), first = []
+  const q = (a, i, k) => Math.round(a[i] * k)
+  for (let i = 0; i < N; i++) {
+    const a = i * 3, x = q(p, a, 1e4), y = q(p, a + 1, 1e4), z = q(p, a + 2, 1e4), u = q(n, a, 500), v = q(n, a + 1, 500), w = q(n, a + 2, 500)
+    let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791) ^ Math.imul(u, 2654435) ^ Math.imul(v, 40503) ^ Math.imul(w, 7919); h = (h ^ h >>> 15) & size - 1
+    for (;; h = h + 1 & size - 1) {
+      const j = table[h]; if (j < 0) { table[h] = first.length; index[i] = first.length; first.push(i); break }
+      const b = first[j] * 3; if (q(p, b, 1e4) === x && q(p, b + 1, 1e4) === y && q(p, b + 2, 1e4) === z && q(n, b, 500) === u && q(n, b + 1, 500) === v && q(n, b + 2, 500) === w) { index[i] = j; break }
+    }
+  }
+  const pick = a => { const o = new Float32Array(first.length * 3); first.forEach((i, j) => { o[j * 3] = a[i * 3]; o[j * 3 + 1] = a[i * 3 + 1]; o[j * 3 + 2] = a[i * 3 + 2] }); return new THREE.BufferAttribute(o, 3) }
+  const o = new THREE.BufferGeometry(); o.setAttribute('position', pick(p)); o.setAttribute('normal', pick(n)); o.setIndex(new THREE.BufferAttribute(index, 1)); return o
+}
+// normals and colours as 16-bit numbers instead of 32
+function pack(g) {
+  const N = g.attributes.position.count, n = g.attributes.normal, c = g.attributes.color, a = new Int16Array(N * 4), b = new Uint16Array(N * 4).fill(65535)
+  for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) { a[i * 4 + k] = Math.round(Math.max(-1, Math.min(1, n.array[i * 3 + k])) * 32767); b[i * 4 + k] = Math.round(Math.max(0, Math.min(1, c.array[i * 3 + k])) * 65535) }
+  g.setAttribute('normal', new THREE.BufferAttribute(a, 4, true)); g.setAttribute('color', new THREE.BufferAttribute(b, 4, true)); return g
+}
 function dress(g, color, layer, o) {
-  if (g.index) g = g.toNonIndexed()
+  if (!g.index) { if (o.uv) g.setIndex(plainIndex(g.attributes.position.count)); else g = weld(g) }
   const p = g.attributes.position, n = g.attributes.normal, N = p.count, c = new Float32Array(N * 3), t = new Float32Array(N * 3), l = LAYER[layer], k = 1 / (o.tile || SCALE[l]), ou = o.ou || 0, ov = o.ov || 0
   C.set(color); const uv = o.uv && g.attributes.uv, shade = layer === 'leaf'
   for (let i = 0; i < N; i++) {
@@ -105,6 +127,8 @@ export const rect = (w, d, x = 0, z = 0) => [[x - w / 2, z - d / 2], [x + w / 2,
 export const round = (w, d, r, x = 0, z = 0, n = 5) => { const o = []; [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]].forEach(([a, b, q]) => { for (let i = 0; i <= n; i++) { const t = (q + i / n) * Math.PI / 2; o.push([x + a * (w / 2 - r) + Math.cos(t) * r, z + b * (d / 2 - r) + Math.sin(t) * r]) } }); return o }
 export const circle = (r, n = 28, x = 0, z = 0, q = 1) => [...Array(n)].map((_, i) => [x + Math.cos(i * TAU / n) * r, z + Math.sin(i * TAU / n) * r * q])
 
+// small parts get fewer sides: nobody can count them from up here
+const sides = r => r < .12 ? 8 : r < .3 ? 12 : 20
 export class Kit {
   constructor(seed = 1) { this.g = []; this.r = rng(seed) }
   add(g, color, x = 0, y = 0, z = 0, o = {}) {
@@ -115,9 +139,9 @@ export class Kit {
   // everything added inside fn is moved, turned and scaled together
   at(x, y, z, ry, fn, s = 1, rx = 0, rz = 0) { const n = this.g.length; fn(this); M4.makeRotationFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')).scale(V.setScalar(s)).setPosition(x, y, z); for (let i = n; i < this.g.length; i++) this.g[i].applyMatrix4(M4); return this }
   box(w, h, d, c, x = 0, y = 0, z = 0, o) { return this.add(new THREE.BoxGeometry(w, h, d), c, x, y + h / 2, z, o) }
-  cyl(r1, r2, h, c, x = 0, y = 0, z = 0, o = {}) { return this.add(new THREE.CylinderGeometry(r1, r2, h, o.seg || 20), c, x, y + h / 2, z, o.t ? { uv: [TAU * Math.max(r1, r2), h], ...o } : o) }
-  ball(r, c, x, y, z, o = {}) { return this.add(new THREE.IcosahedronGeometry(r, o.detail ?? 2), c, x, y, z, o) }
-  dome(r, c, x, y, z, o = {}) { return this.add(new THREE.SphereGeometry(r, o.seg || 28, 12, 0, TAU, 0, o.cut || Math.PI / 2), c, x, y, z, o) }
+  cyl(r1, r2, h, c, x = 0, y = 0, z = 0, o = {}) { return this.add(new THREE.CylinderGeometry(r1, r2, h, o.seg || sides(Math.max(r1, r2))), c, x, y + h / 2, z, o.t ? { uv: [TAU * Math.max(r1, r2), h], ...o } : o) }
+  ball(r, c, x, y, z, o = {}) { return this.add(new THREE.IcosahedronGeometry(r, o.detail ?? (r < .3 ? 1 : 2)), c, x, y, z, o) }
+  dome(r, c, x, y, z, o = {}) { return this.add(new THREE.SphereGeometry(r, o.seg || (r < .5 ? 14 : 28), r < .5 ? 7 : 12, 0, TAU, 0, o.cut || Math.PI / 2), c, x, y, z, o) }
   tor(R, r, c, x, y, z, o = {}) { return this.add(new THREE.TorusGeometry(R, r, o.a || 8, o.seg || 32, o.arc || TAU), c, x, y, z, o) }
   rod(a, b, r, c, o) { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), L = A.distanceTo(B), g = new THREE.CylinderGeometry(r, r, L, o?.seg || 6); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize())); g.translate(...A.add(B).multiplyScalar(.5).toArray()); return this.add(g, c, 0, 0, 0, o) }
   tube(pts, r, c, o = {}) { return this.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)), o.loop), pts.length * (o.k || 6), r, o.seg || 8, !!o.loop), c, 0, 0, 0, o) }
@@ -126,8 +150,8 @@ export class Kit {
   slab(pts, y, h, c, o = {}) { const g = h ? new THREE.ExtrudeGeometry(shape(pts, o.hole), { depth: h, bevelEnabled: false, curveSegments: 6 }) : new THREE.ShapeGeometry(shape(pts, o.hole)); g.rotateX(-Math.PI / 2); return this.add(g, c, 0, y, 0, o) }
   // an upright profile (x, y points) with thickness, front face at +z
   plate(pts, d, c, x = 0, y = 0, z = 0, o = {}) { const s = pts instanceof THREE.Shape ? pts : new THREE.Shape(pts.map(p => new THREE.Vector2(...p))); return this.add(new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: !!o.bevel, bevelSize: o.bevel || 0, bevelThickness: o.bevel || 0, bevelSegments: 2, curveSegments: 8 }), c, x, y, z, o) }
-  raw(pos, nor, uvl, color) { const g = new THREE.BufferGeometry(), n = pos.length / 3, c = new Float32Array(n * 3); C.set(color); for (let i = 0; i < n; i++) { c[i * 3] = C.r; c[i * 3 + 1] = C.g; c[i * 3 + 2] = C.b } g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uvl', new THREE.Float32BufferAttribute(uvl, 3)); this.g.push(g); return this }
-  quad(a, b, c, d, n, uv, layer, color) { const l = LAYER[layer], [u0, v0, u1, v1] = uv; return this.raw([...a, ...b, ...c, ...a, ...c, ...d], [...n, ...n, ...n, ...n, ...n, ...n], [u0, v0, l, u1, v0, l, u1, v1, l, u0, v0, l, u1, v1, l, u0, v1, l], color) }
+  raw(pos, nor, uvl, color, index) { const g = new THREE.BufferGeometry(), n = pos.length / 3, c = new Float32Array(n * 3); C.set(color); for (let i = 0; i < n; i++) { c[i * 3] = C.r; c[i * 3 + 1] = C.g; c[i * 3 + 2] = C.b } g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setAttribute('uvl', new THREE.Float32BufferAttribute(uvl, 3)); g.setIndex(index || plainIndex(n)); this.g.push(g); return this }
+  quad(a, b, c, d, n, uv, layer, color) { const l = LAYER[layer], [u0, v0, u1, v1] = uv; return this.raw([...a, ...b, ...c, ...d], [...n, ...n, ...n, ...n], [u0, v0, l, u1, v0, l, u1, v1, l, u0, v1, l], color, [0, 1, 2, 0, 2, 3]) }
 
   // ---------- architecture
   // a storey-by-storey outer wall following any outline. Styles: curtain, ribbon, punch, fins, grid, blank
@@ -183,13 +207,13 @@ export class Kit {
   }
   // a signboard carrying a lockup
   board(mark, word, w, h, bg, fg, x, y, z, o = {}) { return this.at(x, y, z, o.ry || 0, () => { this.box(w, h, o.d || .22, bg, 0, 0, 0, { to: o.lit && 'glow' }); if (o.rim) { this.box(w + .1, .1, (o.d || .22) + .08, o.rim, 0, h - .05, 0).box(w + .1, .1, (o.d || .22) + .08, o.rim, 0, -.05, 0) } this.lockup(mark, word, w * .86, h * (o.k || .42), .07, 0, h * (.5 - (o.k || .42) / 2), (o.d || .22) / 2, { c: fg, mc: o.mc === undefined ? fg : o.mc, font: o.font, mk: o.mk, track: o.track }); if (o.legs) for (const s of [-1, 1]) this.box(.12, o.legs, .12, '#4b5058', s * w * .38, -o.legs, 0) }) }
-  geo() { return mergeGeometries(this.g) }
+  geo() { return pack(mergeGeometries(this.g)) }
   build(m = mat) { const g = new THREE.Group(); if (this.g.length) { const q = new THREE.Mesh(this.geo(), m); q.castShadow = q.receiveShadow = true; g.add(q) } return g }
 }
 const gc = {}, lc = {}, svg = new SVGLoader()
-const solids = (shapes, seg) => { const g = new THREE.ExtrudeGeometry(shapes, { depth: 1, bevelEnabled: false, curveSegments: seg }); return g.index ? g.toNonIndexed() : g }
+const solids = (shapes, seg) => { const g = new THREE.ExtrudeGeometry(shapes, { depth: 1, bevelEnabled: false, curveSegments: seg }); return weld(g) }
 const flip = s => { const e = s.extractPoints(6), f = p => p.map(v => new THREE.Vector2(v.x, -v.y)), q = new THREE.Shape(f(e.shape)); q.holes = e.holes.map(h => new THREE.Path(f(h))); return q }
-function glyph(font, ch) { const id = font + ch; if (id in gc) return gc[id]; const d = GLYPHS[font][ch]?.[1]; if (!d) return gc[id] = null; const p = svg.parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${d}"/></svg>`).paths.flatMap(q => SVGLoader.createShapes(q)); return gc[id] = solids(p.map(flip), 3) }
+function glyph(font, ch) { const id = font + ch; if (id in gc) return gc[id]; const d = GLYPHS[font][ch]?.[1]; if (!d) return gc[id] = null; const p = svg.parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${d}"/></svg>`).paths.flatMap(q => q.toShapes()); return gc[id] = solids(p.map(flip), 3) }
 const RAW = import.meta.glob('./logos/*.svg', { query: '?raw', import: 'default', eager: true })
 export const hasLogo = n => `./logos/${n}.svg` in RAW
 function logoParts(name) {
@@ -197,7 +221,7 @@ function logoParts(name) {
   const parts = [], box = new THREE.Box3()
   for (const p of svg.parse(src.replaceAll('currentColor', '#16181c').replace(/url\(#[^)]*\)/g, '#888888')).paths) {
     const st = p.userData.style; if (st.fill === 'none') continue
-    const sh = SVGLoader.createShapes(p); if (!sh.length) continue
+    const sh = p.toShapes(); if (!sh.length) continue
     const geo = solids(sh.map(flip), 4); geo.computeBoundingBox(); box.union(geo.boundingBox); parts.push({ geo, color: '#' + p.color.getHexString() })
   }
   return lc[name] = { parts, box }

@@ -190,7 +190,7 @@ function yours(ctx) {
   const g = k.build(), fl = []
   for (let i = 0; i < 8; i++) { const f = sub(g, q => q.mass(rect(4.8 - i * .14, 3.9 - i * .14, 0, -.4), 0, 1.3, { floors: 1, style: 'curtain', c: ['#ffb02e', '#18b893', '#f4623a', '#7fa6f5'][i % 4], glass: '#cfe0e6', para: .1 }), 0, 2.5 + i * 1.4, 0); f.scale.setScalar(.001); f.visible = false; fl.push(f) }
   const roof = sub(g, q => q.plate([[-3.1, 0], [3.1, 0], [0, 1.6]], 5, '#a85a42', 0, 0, -2.9, { t: 'seam' }), 0, 2.5, 0), sg = put(g, sign('Your startup', 5, 1.15, { bg: '#fffaf0', fg: '#2b2740', edge: '#a85a42' }), 0, 3.1, 2.4); let n = 0
-  return { group: g, get level() { return n }, name: t => sg.userData.set(t || 'Your startup'), tick: (dt, t) => { fl.forEach((f, i) => { const s = Math.max(.001, f.scale.y + ((i < n ? 1 : 0) - f.scale.y) * on(dt, 7)); f.scale.setScalar(s); f.visible = s > .02 }); roof.position.y += (2.5 + n * 1.4 - roof.position.y) * on(dt, 7); sg.position.y = roof.position.y + .55 }, act: () => { n = n >= 8 ? 0 : n + 1; ctx.burst(g, 0, 3 + n, 0, n ? 24 : 80, n ? ['#ffc34d', '#18b893'] : ['#8b8590', '#c9c2b2']) } }
+  return { group: g, get level() { return n }, set level(v) { n = v }, name: t => sg.userData.set(t || 'Your startup'), tick: (dt, t) => { fl.forEach((f, i) => { const s = Math.max(.001, f.scale.y + ((i < n ? 1 : 0) - f.scale.y) * on(dt, 7)); f.scale.setScalar(s); f.visible = s > .02 }); roof.position.y += (2.5 + n * 1.4 - roof.position.y) * on(dt, 7); sg.position.y = roof.position.y + .55 }, act: () => { n = n >= 8 ? 0 : n + 1; ctx.burst(g, 0, 3 + n, 0, n ? 24 : 80, n ? ['#ffc34d', '#18b893'] : ['#8b8590', '#c9c2b2']) } }
 }
 
 const c = (id, name, year, make, h, line, verb, status) => ({ id, name, year, make, h, line, verb, status })
@@ -223,5 +223,5 @@ export const LABS = [
   c('ssi', 'Safe Superintelligence', 2024.2, ssi, 6, 'No product, no windows, no comment.', 'Peek inside', 'Private. That is all they will say.'),
   c('physical', 'Physical Intelligence', 2024.3, physical, 7, 'A robot arm that can fold a shirt. Your degree took longer.', 'Fold faster', 'Private. Reported at $20.6B, December 2026.'),
   c('thinking', 'Thinking Machines', 2025, thinking, 9, 'Thinking. Still thinking. The bubble is purely decorative.', 'Think harder', 'Private. Last confirmed at $12B.'),
-  c('yours', 'Your startup', 2026, yours, 5, 'The last affordable lot in the valley. Name it, raise on it, see how long it lasts.', 'Raise a round', 'Pre-revenue. Pre-product. Pre-seed.'),
+  c('yours', 'Your startup', 2026, yours, 5, 'The last affordable lot in the valley. Want it for real? Send me a DM.', 'Raise a round', 'Pre-revenue. Pre-product. Pre-seed.'),
 ]
