@@ -9,13 +9,24 @@ button { border:1.5px solid var(--ink); background:var(--paper); border-radius:8
 button:hover { background:#fff } button:active { transform:translateY(1px) }
 :focus-visible { outline:3px solid var(--apricot); outline-offset:2px }
 button[aria-pressed=true] { background:var(--ink); color:var(--paper) }
-header { position:fixed; top:max(20px,env(safe-area-inset-top)); left:24px; pointer-events:none; background:var(--paper); border-radius:10px; padding:10px 14px }
-h1 { font-size:26px; font-weight:800; letter-spacing:-.03em; line-height:1 }
-header p { margin-top:6px; font-size:14px; font-variant-numeric:tabular-nums }
-nav { position:fixed; top:max(20px,env(safe-area-inset-top)); right:24px; display:flex; gap:8px }
-nav button { font-size:14px }
+/* stickers: anything floating over the city is die-cut, with a white edge and a small drop shadow */
+header { position:fixed; top:max(14px,env(safe-area-inset-top)); left:16px; pointer-events:none }
+h1 { width:206px; line-height:0; filter:drop-shadow(0 2px 0 #2b274026) drop-shadow(0 8px 10px #2b274040) } h1 svg { width:100%; height:auto; overflow:visible }
+.up { animation:up .5s steps(6) backwards; animation-delay:calc(var(--i) * 60ms + .15s) } .halo { animation:in .3s 1.05s backwards } @keyframes up { from { transform:translateY(40px); opacity:0 } }
+#found { --done:0; display:inline-block; margin:2px 0 0 12px; padding:5px 11px; border:3px solid #fff; border-radius:9px; font-size:14px; line-height:18px; font-weight:650; font-variant-numeric:tabular-nums; background:linear-gradient(90deg,var(--apricot) calc(var(--done) * 100%),#fff6e2 0); box-shadow:0 6px 14px -6px #2b274066 }
+nav { position:fixed; top:max(18px,env(safe-area-inset-top)); right:20px; display:flex; gap:10px }
+nav button { width:92px; min-height:0; padding:4px 4px 6px; border:0; border-radius:13px; background:#fff; font-size:13px; line-height:16px; white-space:nowrap; box-shadow:0 3px 0 #cfc8d6,0 10px 16px -6px #2b274066; transition:background .15s,transform .1s,box-shadow .1s }
+nav button svg { display:block; width:100%; border-radius:9px; margin-bottom:5px }
+nav button:hover { transform:translateY(-2px); box-shadow:0 5px 0 #cfc8d6,0 14px 18px -6px #2b274066 }
+nav button[aria-pressed=true],body.night nav button[aria-pressed=true] { background:var(--apricot); color:var(--ink); transform:translateY(2px); box-shadow:0 1px 0 #c97f0c,0 6px 10px -5px #2b274066 }
+.sky { fill:#bfe3f3; transition:fill .6s } .wheel { transform-origin:38px 50px; transition:transform .8s cubic-bezier(.5,0,.2,1.2) } .stars { opacity:0; transition:opacity .5s } .lamp { fill:#7f9aa6; transition:fill .3s .3s }
+[aria-pressed=true] .sky { fill:#232a52 } [aria-pressed=true] .wheel { transform:rotate(180deg) } [aria-pressed=true] .stars { opacity:1 } [aria-pressed=true] .lamp { fill:#ffd45e }
+/* this one shows what it does: smooth when off, five poses a second when on */
+.reel { animation:reel 1.6s linear infinite } .walk { animation:walk 3.2s linear infinite } .hop { animation:hop .8s cubic-bezier(.3,0,.7,1) infinite alternate }
+#stop[aria-pressed=true] .reel { animation-timing-function:steps(4) } #stop[aria-pressed=true] .walk { animation-timing-function:steps(16) } #stop[aria-pressed=true] .hop { animation-timing-function:steps(4) }
+@keyframes reel { to { transform:translateX(11px) } } @keyframes walk { from { transform:translateX(-4px) } to { transform:translateX(80px) } } @keyframes hop { to { transform:translateY(-8px) } }
+.spool { transform-box:fill-box; transform-origin:center } #sound[aria-pressed=true] .spool { animation:spin 1.8s linear infinite } @keyframes spin { to { transform:rotate(-360deg) } }
 
-body.night button,body.night #card { color:var(--ink) } body.night button[aria-pressed=true] { background:var(--apricot); color:var(--ink) }
 #card { position:fixed; right:24px; top:50%; translate:0 -50%; width:min(330px,calc(100vw - 32px)); background:var(--paper); border-radius:12px; padding:22px; box-shadow:0 18px 50px -18px #2b274080; animation:in .3s cubic-bezier(.2,.8,.2,1) }
 @keyframes in { from { opacity:0; transform:translateY(12px) } }
 #close { position:absolute; top:10px; right:10px; border:0; background:none; font-size:24px; line-height:1; width:40px; padding:0 }
@@ -27,21 +38,41 @@ h2 { font-size:34px; font-weight:800; letter-spacing:-.035em; line-height:1.05; 
 #nameit { display:block; margin-top:14px; font-size:14px; font-weight:600 }
 #nameit input { display:block; width:100%; margin-top:5px; padding:9px 11px; font-size:16px; border:1.5px solid var(--ink); border-radius:8px; background:#fff }
 .row { display:flex; gap:8px; margin-top:18px } .row .main { flex:1; background:var(--apricot) } .row .main:hover { background:#ffc34d }
-footer { position:fixed; left:24px; right:24px; bottom:max(20px,env(safe-area-inset-bottom)); display:grid; grid-template-columns:auto 1fr; gap:0 16px; align-items:center; background:var(--paper); border-radius:12px; padding:4px 16px 8px; max-width:640px; margin:0 auto; transition:opacity .4s }
-#track { position:relative; height:50px }
-#year { position:absolute; bottom:28px; translate:-50% 0; font-size:24px; font-weight:800; letter-spacing:-.03em; font-variant-numeric:tabular-nums }
-#t { position:absolute; bottom:0; width:100%; height:36px; appearance:none; background:none; cursor:pointer; z-index:1 }
-#t::-webkit-slider-runnable-track { height:4px; border-radius:2px; background:currentColor }
-#t::-moz-range-track { height:4px; border-radius:2px; background:currentColor }
-#t::-webkit-slider-thumb { appearance:none; width:22px; height:22px; margin-top:-9px; border-radius:50%; background:var(--apricot); border:3px solid var(--paper); box-shadow:0 2px 8px #2b274066 }
-#t::-moz-range-thumb { width:16px; height:16px; border-radius:50%; background:var(--apricot); border:3px solid var(--paper) }
-#ticks i { position:absolute; bottom:12px; width:2px; height:12px; background:currentColor; opacity:.55 }
-#era { grid-column:2; font-size:14px; min-height:20px }
+footer { position:fixed; left:24px; right:24px; bottom:max(18px,env(safe-area-inset-bottom)); max-width:800px; margin:0 auto; padding:4px; background:#fff; border-radius:16px; box-shadow:0 3px 0 #cfc8d6,0 16px 26px -10px #2b274080; transition:opacity .4s }
+#track,#axis { --pad:30px; position:relative }
+#track { height:96px }
+#land { position:absolute; inset:0; overflow:hidden; border-radius:12px 12px 4px 4px; background:linear-gradient(#a9dbf2,#e2f2f2 70%); transition:filter .5s }
+#land>svg { position:absolute; inset:14px 0 26px; width:100%; height:56px } .far { fill:#b9d6b4 } .near { fill:#93bf78 }
+#lots { position:absolute; inset:0 0 26px; overflow:hidden; border-bottom:4px solid #6fae4e }
+.home { position:absolute; bottom:0; width:var(--w); height:60px; border-radius:1.5px 1.5px 0 0; transform:translate(-50%,64px); transition:transform .45s cubic-bezier(.3,1.5,.5,1); background:linear-gradient(var(--ink) 1.5px,var(--wall) 0 4px,transparent 0),repeating-linear-gradient(var(--wall) 0 2px,transparent 0 5px),repeating-linear-gradient(90deg,var(--wall) 0 1.5px,var(--pane,#5f7f8e) 0 3.5px); box-shadow:inset 0 0 0 1px #2b274073 }
+.home.me { --wall:var(--apricot)!important; z-index:9!important }
+.tree { position:absolute; bottom:0; width:12px; height:15px; margin-left:-6px; transform-origin:bottom; transform:scale(var(--s)); transition:transform .3s; background:radial-gradient(circle at 4px 5px,#ffb11a 1.2px,transparent 1.6px),radial-gradient(circle at 8px 7px,#ffb11a 1.2px,transparent 1.6px),radial-gradient(circle at 6px 6px,var(--g) 5.6px,transparent 6px),linear-gradient(90deg,transparent 5px,#7a4a3a 0 7px,transparent 0) }
+.tree.gone { transform:scale(0) }
+#road { position:absolute; inset:auto 0 0; height:26px; background:repeating-linear-gradient(90deg,#b98d5d 0 9px,#c39a6b 0 21px) }
+#paved { position:absolute; inset:0 auto 0 0; background:linear-gradient(#efe7d6 2px,transparent 0),repeating-linear-gradient(90deg,#fff 0 9px,transparent 0 20px) 0 13px/100% 2px no-repeat,#3b3844 }
+#t { position:absolute; inset:0; width:calc(100% - 2 * var(--pad) + 32px); height:100%; margin:0 calc(var(--pad) - 16px); appearance:none; background:none; cursor:grab; z-index:3; outline:none } #t:active { cursor:grabbing }
+#t::-webkit-slider-runnable-track { height:100%; background:none } #t::-moz-range-track { height:100%; background:none }
+#t::-webkit-slider-thumb { appearance:none; width:32px; height:96px; background:none; border:0 }
+#t::-moz-range-thumb { width:32px; height:96px; background:none; border:0; border-radius:0 }
+#coin { position:absolute; bottom:4px; width:30px; height:30px; margin-left:-15px; z-index:2; border-radius:50%; filter:drop-shadow(0 0 0 #fff) drop-shadow(0 2px 2px #2b274080); pointer-events:none }
+#coin svg { position:absolute; left:-2px; top:-9px; width:34px; overflow:visible; transform-origin:50% 59.4%; transform:rotate(var(--turn,0)) }
+#t:hover~#coin { scale:1.1 } #t:focus-visible~#coin { outline:3px solid #fff; box-shadow:0 0 0 6px var(--ink) }
+/* the same green signs that stand over the streets */
+#sign { position:absolute; top:-18px; bottom:32px; z-index:2; translate:-50% 0; pointer-events:none; display:flex; flex-direction:column; align-items:center }
+#sign::after { content:""; flex:1; width:4px; background:#9aa0a5; box-shadow:inset -1.5px 0 #6d7379 }
+#year { display:block; padding:2px 10px; background:#1f6b4a; color:#fff; border:2px solid #fff; border-radius:7px; box-shadow:0 0 0 3px #1f6b4a,0 0 0 5px #fff,0 8px 12px #2b274066; font-size:22px; line-height:26px; font-weight:800; letter-spacing:-.02em; font-variant-numeric:tabular-nums }
+#axis { height:20px; font-size:12px; line-height:20px; font-weight:650; color:#5d5670; font-variant-numeric:tabular-nums } #axis i { position:absolute; font-style:normal; translate:-50% 0 }
+#say { display:flex; align-items:center; gap:14px; padding:4px 10px 8px 8px } #era { font-size:15px; line-height:1.3; font-weight:500; text-wrap:balance }
+#play { flex:none; display:flex; align-items:center; gap:7px; border:0; border-radius:10px; background:var(--apricot); font-size:14px; box-shadow:0 3px 0 #c97f0c; padding:6px 14px 6px 11px; min-height:36px } #play svg { width:17px } #play:hover { background:#ffc34d } #play:hover svg { rotate:-40deg } #play svg { transition:rotate .2s } #play:active { transform:translateY(3px); box-shadow:none }
+body.night #land { background:linear-gradient(#1c2342,#46518c) } body.night .far { fill:#3a4a78 } body.night .near { fill:#2f4a52 } body.night .home { --pane:#ffd45e; filter:brightness(.72) saturate(.8) } body.night .home.me { filter:none } body.night .tree { filter:brightness(.6) } body.night #lots { border-color:#3c6a40 } body.night #road { filter:brightness(.7) }
 #labels span { position:fixed; left:0; top:0; background:var(--ink); color:var(--paper); font-size:14px; font-weight:600; padding:5px 10px; border-radius:6px; pointer-events:none; white-space:nowrap }
 @media (max-width:700px) {
-  header { left:16px } nav { right:auto; left:16px; top:96px; gap:6px } nav button { padding:6px 10px }
-  footer { left:16px; right:16px; gap:4px 12px }
+  header { left:8px; top:max(10px,env(safe-area-inset-top)) } h1 { width:158px } #found { margin-left:8px; font-size:13px; padding:3px 9px }
+  nav { flex-direction:column; right:12px; top:max(14px,env(safe-area-inset-top)); gap:9px } nav button { width:78px; font-size:12px }
+  footer { left:10px; right:10px; bottom:max(12px,env(safe-area-inset-bottom)) } #track,#axis { --pad:36px } #year { font-size:19px; line-height:23px; padding:2px 8px } #axis .minor,.tree.odd { display:none } .home { width:calc(var(--w) * .62) }
+  #era { font-size:14px; min-height:37px; display:flex; align-items:center; text-wrap:wrap }
   #card { top:auto; translate:0; right:16px; left:16px; width:auto; bottom:16px; padding:18px }
   body.open footer { opacity:0; pointer-events:none } h2 { font-size:28px } #line { font-size:16px }
 }
+@media (max-height:520px) { h1 { width:130px } nav { flex-direction:row } nav button { width:72px; font-size:11.5px } #track { height:90px } #axis { display:none } #say { padding-top:7px } #card { top:12px; translate:0; max-height:calc(100vh - 24px); overflow:auto } }
 @media (prefers-reduced-motion:reduce) { * { animation:none!important; transition:none!important } }

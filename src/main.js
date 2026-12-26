@@ -17,6 +17,7 @@ import { plotOf, landOf, inSuper, taken } from './layout.js'
 import { campus } from './yards.js'
 import { history, dateAt, timeAt, money } from './history.js'
 import { audio } from './audio.js'
+import { hud } from './hud.js'
 
 const $ = id => document.getElementById(id)
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ease = x => x * x * (3 - 2 * x)
@@ -179,7 +180,7 @@ function fly(to, dur = 1.5) { cam = { p0: camera.position.clone(), t0: controls.
 
 function open(i) {
   const f = firms[i]; if (target < f.t + .01) target = Math.min(1, f.t + .03)
-  endIntro(); focus = i; document.body.classList.add('open')
+  endIntro(); focus = i; props.focus(firms[i]); document.body.classList.add('open')
   $('est').textContent = f.id === 'yours' ? 'Est. any minute now' : `Est. ${Math.floor(f.year)}, ${f.p.district.name}`
   $('name').textContent = f.id === 'yours' ? $('startup').value.trim() || f.name : f.name; $('line').textContent = f.line; $('status').textContent = f.id === 'yours' ? funding() : f.status; $('act').textContent = f.verb; $('nameit').hidden = f.id !== 'yours'
   worth(); const c = $('card'); if (c.hidden) c.hidden = false
@@ -196,23 +197,22 @@ const funding = () => LEVELS[firms.at(-1).o.level]
 function act(i) {
   const f = firms[i], lv = f.o.level; f.act(); f.hop = 1; audio.pop(i)
   if (f.id === 'yours') { $('status').textContent = lv === 8 ? 'Down round. Back to the garage. It was about the journey.' : funding() }
-  if (!f.found) { f.found = true; const n = firms.filter(f => f.found).length; $('found').textContent = n === N ? `All ${N} gags found. Go outside.` : `${n} of ${N} gags found` }
+  if (!f.found) { f.found = true; props.found(firms.filter(f => f.found).length) }
 }
-function close() { if (focus === null) return; focus = null; $('card').hidden = true; document.body.classList.remove('open'); fly(home()) }
+function close() { if (focus === null) return; focus = null; props.focus(null); $('card').hidden = true; document.body.classList.remove('open'); fly(home()) }
 function endIntro() { if (intro) { intro = false; controls.enabled = true } }
 const visit = d => open(focus === null ? (d > 0 ? 0 : N - 1) : (focus + d + N) % N)
 
 // ---------- controls
 $('act').onclick = () => act(focus); $('next').onclick = () => visit(1); $('close').onclick = () => { close(); canvas.focus() }
 $('t').oninput = e => { const was = intro; endIntro(); if (was) fly(home()); target = e.target.value / 1000 }
-$('play').onclick = () => { focus = null; $('card').hidden = true; document.body.classList.remove('open'); cam = null; T = target = 0; introT = 0; intro = true }
+$('play').onclick = () => { focus = null; props.focus(null); $('card').hidden = true; document.body.classList.remove('open'); cam = null; T = target = 0; introT = 0; intro = true }
 $('night').onclick = e => { nightTo = 1 - nightTo; e.currentTarget.setAttribute('aria-pressed', !!nightTo); document.body.classList.toggle('night', !!nightTo) }
 $('stop').onclick = e => { stopMotion = !stopMotion; e.currentTarget.setAttribute('aria-pressed', stopMotion) }; $('stop').setAttribute('aria-pressed', stopMotion)
 $('sound').onclick = e => e.currentTarget.setAttribute('aria-pressed', audio.toggle())
 $('startup').oninput = e => { const n = e.target.value.trim(); firms.at(-1).o.name(n); $('name').textContent = n || 'Your startup' }
 addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowRight') visit(1); else if (e.key === 'ArrowLeft') visit(-1); else if (e.key === 'Escape') close(); else if ((e.key === 'Enter' || e.key === ' ') && focus !== null && e.target === canvas) { e.preventDefault(); act(focus) } })
-$('found').textContent = `0 of ${N} gags found`
-firms.forEach(f => { const i = document.createElement('i'); i.style.left = `calc(11px + (100% - 22px) * ${f.t})`; $('ticks').append(i) })
+const props = hud(firms); props.found(0)
 
 const ray = new THREE.Raycaster(), m2 = new THREE.Vector2(), label = document.createElement('span'); label.hidden = true; $('labels').append(label)
 const dam = new THREE.Mesh(new THREE.BoxGeometry(66, TITLE_H, 34), new THREE.MeshBasicMaterial({ visible: false })); dam.position.set(SITE_C[0], TITLE_H / 2, SITE_C[1]); dam.userData.dam = true; scene.add(dam)
@@ -250,7 +250,7 @@ function sim(dt, t) {
     cities.forEach(({ own, m }) => { own.forEach((s, i) => { const k = clamp((T - s.t) / .03); tmp.position.set(s.x, s.y, s.z); tmp.rotation.set(0, s.a, 0); tmp.scale.set(1, k * (1 + Math.sin(k * 3.14) * .3), 1); tmp.updateMatrix(); m.set(i, k > 0) }) })
     for (const [g, t] of [[belt, .115], [line, .4], [street, .4]]) { const k = clamp((T - t) / .012); g.visible = k > 0; g.scale.y = ease(k) || .001 }
     title.set(clamp((T - .835) / .15)); const p = T > .835; if (p !== paved) { paved = p; town.pave(p) } const b = T > .8; if (b !== sold) { sold = b; title.sell(b) }
-    $('t').value = T * 1000; $('year').textContent = Math.floor(date); $('year').style.left = `calc(11px + (100% - 22px) * ${T})`
+    props.time(T)
     const e = ERAS.findLast(e => T >= e[0])[1]; if ($('era').textContent !== e) $('era').textContent = e
   }
   settleLand(); if (moved) { spots.forEach((s, i) => { const q = s.f, k = q ? T < q.t - .02 ? 1 : clamp(Math.max(q.rect[0] - s.x, s.x - q.rect[2], q.rect[1] - s.z, s.z - q.rect[3]) / .9 - .35) : clamp((s.gone - T) / .025); tmp.position.set(s.x, s.y, s.z); tmp.rotation.set((1 - k) * 1.2, s.a, 0); tmp.scale.setScalar(Math.max(.0001, s.s * k)); tmp.updateMatrix(); trees.set(i, k > 0) }); if (focus !== null) worth() }
@@ -297,7 +297,7 @@ function frame() {
   const raw = clock.getDelta(), dt = Math.min(raw, .1)
   // drop resolution on slower GPUs instead of dropping frames (long gaps are a hidden tab, not a slow one)
   if (raw < .25) { slow = raw > .024 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && quality > .5) { quality -= .17; slow = 0; resize() } }
-   audio.tick(); scene.fog.near = 1200 * fit; scene.fog.far = 2600 * fit
+   audio.tick(dateAt(T), nightTo); scene.fog.near = 1200 * fit; scene.fog.far = 2600 * fit
   if (intro) {
     introT += dt / INTRO; target = clamp(introT * 1.06); controls.enabled = false
     const u = clamp(introT); let i = path.findIndex(p => p[0] >= u); i = Math.max(1, i); const a = path[i - 1], b = path[i], k = ease((u - a[0]) / (b[0] - a[0])), h = home(), at = q => q[2] ? new THREE.Vector3(...q[2]) : h.t
