@@ -11,29 +11,29 @@ Company names, logos and mascots belong to their owners. They are used here for 
     npm run build    # dist/index.html, one self-contained file you can open or host anywhere
 
 ## Where things live
-- `src/hq1.js` – the ten giants: building, year, jokes and status line for each
-- `src/hq2.js` – AI labs, chips, inference, robots, search and enterprise
-- `src/hq3.js` – developer tools and the smaller startups. Add or remove a company in one of these three files
-- `src/yards.js` – the land around each building: products, sub-products, mascots and signs
-- `src/mascots.js` – Clawd, Clippy, Octocat and friends
+- `src/hq1.ts` – the ten giants: building, year, jokes and status line for each
+- `src/hq2.ts` – AI labs, chips, inference, robots, search and enterprise
+- `src/hq3.ts` – developer tools and the smaller startups. Add or remove a company in one of these three files
+- `src/yards.ts` – the land around each building: products, sub-products, mascots and signs
+- `src/mascots.ts` – Clawd, Clippy, Octocat and friends
 - `src/logos/` – company and product logos as SVG, turned into solid signs at load
-- `src/history.js` – what each company was worth and when, the timeline's calendar, and how value turns into land
-- `src/layout.js` – districts, plus position, value and plot size for every company
-- `src/city.js` – streets, the TOKEN VALLEY letter buildings, conveyor, railway, city blocks, traffic
-- `src/kit.js` – geometry kit, painted surface textures, facades, lettering
-- `src/parts.js` – shared pieces: trees, cars, people, signs, roof equipment
-- `src/ao.js` – contact shadows
-- `src/main.js` – timeline, camera, light, simulation, input, saved progress, and the four quality levels slow devices step down through
-- `src/music.js` – the theme: an original tune whose arrangement follows the timeline, tape-stopping at each crash. Played live, no audio files
-- `src/hud.js` – the sticker logo and the timeline, a strip of valley that gets built as you drag
-- `src/audio.js` – sound effects and the Sound button
-- `src/boot.js` – the loading screen. `vite.config.js` puts it ahead of the fonts and the program in the built file, so it shows within the first 11 KB
+- `src/history.ts` – what each company was worth and when, the timeline's calendar, and how value turns into land
+- `src/layout.ts` – districts, plus position, value and plot size for every company
+- `src/city.ts` – streets, the TOKEN VALLEY letter buildings, conveyor, railway, city blocks, traffic
+- `src/kit.ts` – geometry kit, painted surface textures, facades, lettering
+- `src/parts.ts` – shared pieces: trees, cars, people, signs, roof equipment
+- `src/ao.ts` – contact shadows
+- `src/main.ts` – timeline, camera, light, simulation, input, saved progress, and the four quality levels slow devices step down through
+- `src/music.ts` – the theme: an original tune whose arrangement follows the timeline, tape-stopping at each crash. Played live, no audio files
+- `src/hud.ts` – the sticker logo and the timeline, a strip of valley that gets built as you drag
+- `src/audio.ts` – sound effects and the Sound button
+- `src/boot.ts` – the loading screen. `vite.config.ts` puts it ahead of the fonts and the program in the built file, so it shows within the first 11 KB
 
 ## Good to know
 - Gags found, the startup's name and its floors are kept in the browser (`localStorage`, key `tokenvalley`). Returning visitors skip the Start screen and the intro. Clear that key to see them again
 - Sound is on by default, but browsers only allow it after a click: the Start button on a first visit, the first click or key after that
 - `H` hides the controls. Stop motion is off until someone turns it on
-- The startup lot opens an X message to @yohannreddy. The account number is `DM` in `src/main.js`
+- The startup lot opens an X message to @yohannreddy. The account number is `DM` in `src/main.ts`
 
 ## Status lines
 Checked 26 December 2026 against OfficeChai (Nov 2026), AI Funding Tracker (20 Dec 2026) and launch-day IPO coverage. Private valuations are press-reported and trackers disagree on some (Perplexity $21B vs $35B, Cognition $48B vs $78B).
@@ -43,5 +43,5 @@ Checked 26 December 2026 against OfficeChai (Nov 2026), AI Funding Tracker (20 D
 Live at https://tokenvalley.space (Cloudflare Workers static assets, configured in `wrangler.jsonc`).
 
 ```bash
-npx vite build && npx wrangler deploy
+npm run build && npx wrangler deploy
 ```

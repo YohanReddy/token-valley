@@ -3,8 +3,10 @@
 // Year-end market caps: companiesmarketcap.com; Google before 2014 and Cerebras: stockanalysis.com.
 // Private rounds: Wikipedia and sacra.com, plus the sources named on a line. All read December 2026.
 // A third entry of 1 marks a figure nobody has confirmed; the cards say "roughly" for those and for years before the first known figure.
-const ends = (from, ...v) => v.map((x, i) => [from + i + .98, x])
-const H = {
+import type { Past } from './types.ts'
+
+const ends = (from: number, ...v: number[]) => v.map((x, i) => [from + i + .98, x])
+const H: Record<string, number[][]> = {
   microsoft: [[1986.2, .78], [1995, 35], [1995.5, 50], ...ends(1996, 99, 157, 348, 604, 231, 358, 277, 295, 291, 272, 292, 332, 173, 269, 235, 218, 224, 311, 382, 440, 483, 660, 780, 1200, 1681, 2522, 1787, 2794, 3200, 3625, 3465)],
   apple: [[1980.95, 1.8], ...ends(1996, 2.6, 1.7, 5.5, 16.6, 5.1, 7.7, 5.2, 7.9, 26, 61, 73, 174, 76, 191, 297, 378, 500, 501, 643, 584, 609, 861, 746, 1287, 2255, 2901, 2066, 2994, 3766, 3997, 5023)],
   amazon: ends(1997, 1.4, 17, 26, 5.5, 4, 7.3, 21, 18, 19.6, 16.3, 38.5, 22, 60, 81, 79, 114, 183, 144, 318, 356, 564, 737, 920, 1634, 1691, 857, 1570, 2352, 2485, 2965),
@@ -41,19 +43,19 @@ const H = {
 export const NOW = 2026.98
 // timeline position <-> calendar date: quiet decades go fast, busy years get room
 const KNOTS = [[0, 1971], [.05, 1975], [.12, 1993], [.18, 1998], [.23, 2000], [.29, 2003], [.36, 2008], [.4, 2010], [.49, 2015], [.57, 2020], [.65, 2022], [.72, 2023], [.79, 2024], [.86, 2025], [.9, 2026], [.94, NOW], [1, NOW]]
-const run = (a, x, i, j) => { let n = 1; while (n < a.length - 1 && x > a[n][i]) n++; const p = a[n - 1], q = a[n]; return p[j] + (q[j] - p[j]) * Math.min(1, Math.max(0, (x - p[i]) / (q[i] - p[i] || 1))) }
-export const dateAt = t => run(KNOTS, t, 0, 1), timeAt = d => run(KNOTS.slice(0, -1), d, 1, 0)
+const run = (a: number[][], x: number, i: number, j: number) => { let n = 1; while (n < a.length - 1 && x > a[n][i]) n++; const p = a[n - 1], q = a[n]; return p[j] + (q[j] - p[j]) * Math.min(1, Math.max(0, (x - p[i]) / (q[i] - p[i] || 1))) }
+export const dateAt = (t: number) => run(KNOTS, t, 0, 1), timeAt = (d: number) => run(KNOTS.slice(0, -1), d, 1, 0)
 
 // blocks of land for a given value. Steepest between $100bn and $3tn, so a crash is something you can see.
 const LAND = [[.01, .08], [1, .2], [10, .42], [100, .7], [300, 1], [700, 1.8], [1500, 2.6], [3300, 4]].map(([v, a]) => [Math.log(v), a])
-const blocks = v => run(LAND, Math.log(v), 0, 1)
+const blocks = (v: number) => run(LAND, Math.log(v), 0, 1)
 
 // nobody outside has ever put a price on these
 const GUESS = ['midjourney', 'yc', 'resend']
-export function history(id, born, now, plot) {
+export function history(id: string, born: number, now: number, plot: number): Past {
   const known = (H[id] || []).filter(e => e[0] > born), h = [[born, .01, 1], ...known, [NOW, now, GUESS.includes(id) ? 1 : 0]].map(([d, v, g]) => [d, Math.log(v), g]).filter((e, i, a) => i === a.length - 1 || e[0] < NOW - .005)
-  const value = d => Math.exp(run(h, d, 0, 1)), cap = v => Math.min(plot, blocks(v)), peak = Math.max(...h.map(e => cap(Math.exp(e[1]))))
+  const value = (d: number) => Math.exp(run(h, d, 0, 1)), cap = (v: number) => Math.min(plot, blocks(v)), peak = Math.max(...h.map(e => cap(Math.exp(e[1]))))
   // campuses count whole blocks; smaller companies fill a share of the one lot they have
   return { value, land: d => plot >= 2 ? cap(value(d)) : cap(value(d)) / peak, rough: d => { const i = h.findIndex(e => e[0] >= d); return !!(h[i < 0 ? h.length - 1 : i][2] || h[Math.max(0, i - 1)][2]) } }
 }
-export const money = v => v >= 1000 ? `$${(v / 1000).toFixed(1)}T` : v >= 10 ? `$${Math.round(v)}B` : v >= 1 ? `$${v.toFixed(1)}B` : `$${Math.max(10, Math.round(v * 100) * 10)}M`
+export const money = (v: number) => v >= 1000 ? `$${(v / 1000).toFixed(1)}T` : v >= 10 ? `$${Math.round(v)}B` : v >= 1 ? `$${v.toFixed(1)}B` : `$${Math.max(10, Math.round(v * 100) * 10)}M`

@@ -7,7 +7,8 @@ const VS = 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);
 const HEAD = `varying vec2 v;uniform sampler2D tDepth;uniform vec2 px;uniform float near,far;
 float dist(vec2 u){float z=texture2D(tDepth,u).r;return near*far/(far-z*(far-near));}`
 export class AOPass extends Pass {
-  constructor(camera) {
+  camera: THREE.PerspectiveCamera; strength: number; rt: THREE.WebGLRenderTarget; a: THREE.ShaderMaterial; b: THREE.ShaderMaterial; q: FullScreenQuad
+  constructor(camera: THREE.PerspectiveCamera) {
     super(); this.camera = camera; this.strength = 1
     this.rt = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter })
     this.a = new THREE.ShaderMaterial({ uniforms: { tDepth: { value: null }, px: { value: new THREE.Vector2() }, near: { value: 1 }, far: { value: 1 }, k: { value: new THREE.Vector2() }, rad: { value: 1.5 } }, vertexShader: VS, depthTest: false, depthWrite: false, fragmentShader: HEAD + `
@@ -25,8 +26,8 @@ export class AOPass extends Pass {
         o=mix(1.,o/w,amt);vec4 c=texture2D(tDiffuse,v);gl_FragColor=vec4(c.rgb*mix(vec3(.16,.14,.2),vec3(1.),o),c.a);}` })
     this.q = new FullScreenQuad()
   }
-  setSize(w, h) { this.rt.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); for (const m of [this.a, this.b]) m.uniforms.px.value.set(2 / w, 2 / h) }
-  render(renderer, write, read) {
+  setSize(w: number, h: number) { this.rt.setSize(Math.ceil(w / 2), Math.ceil(h / 2)); for (const m of [this.a, this.b]) m.uniforms.px.value.set(2 / w, 2 / h) }
+  render(renderer: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
     const c = this.camera, t = Math.tan(c.fov * Math.PI / 360) / c.zoom
     for (const m of [this.a, this.b]) { m.uniforms.tDepth.value = read.depthTexture; m.uniforms.near.value = c.near; m.uniforms.far.value = c.far } this.a.uniforms.k.value.set(t * c.aspect, t)
     this.q.material = this.a; renderer.setRenderTarget(this.rt); this.q.render(renderer)

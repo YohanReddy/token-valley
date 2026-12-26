@@ -1,12 +1,14 @@
 // The ten giants. make(ctx) returns { group, tick(dt, time), act() }. Local space: +z is the front, y = 0 is ground.
 import * as THREE from 'three'
-import { Kit, TAU, sign, put, sub, base, kick, ease, clamp, rect, round, circle, shared } from './kit.js'
-import * as P from './parts.js'
-import * as M from './mascots.js'
+import type { Building, Company, Ctx } from './types.ts'
+import { Kit, type Paint, TAU, sign, put, sub, base, kick, ease, clamp, rect, round, circle, shared } from './kit.ts'
+import * as P from './parts.ts'
+import * as M from './mascots.ts'
 
-const on = (o, dt, rate = 6) => Math.min(1, dt * rate)
+type V3 = [number, number, number]
+const on = (o: unknown, dt: number, rate = 6) => Math.min(1, dt * rate)
 
-function nvidia(ctx) {
+function nvidia(ctx: Ctx): Building {
   // a low glass hull under a white folded roof, the way the real one sits by the freeway
   const o = [[-10.4, -2.6], [-7.4, -6.2], [5.6, -7], [9.8, -3.4], [10.2, 2], [6.6, 5.4], [-7, 5.8], [-10.2, 2.4]]
   const g = base(11, k => {
@@ -15,20 +17,20 @@ function nvidia(ctx) {
     const big = o.map(([x, z]) => [x * 1.07, z * 1.1]), pk = [[-6.6, -.4, 2.1], [-2.6, -2.2, 1.6], [-2.4, 2, 2.3], [1.8, -.6, 2.5], [5.8, -2, 1.7], [6, 1.6, 2.1]], y0 = 3.75
     const V = [...big.map(([x, z]) => [x, y0, z]), ...pk.map(([x, z, h]) => [x, y0 + h, z])], T = [[7, 0, 8], [0, 1, 8], [1, 9, 8], [1, 2, 9], [2, 12, 9], [2, 3, 12], [3, 4, 12], [4, 13, 12], [4, 5, 13], [5, 6, 13], [6, 10, 13], [6, 7, 10], [7, 8, 10], [8, 9, 10], [9, 11, 10], [9, 12, 11], [12, 13, 11], [13, 10, 11]]
     const A = new THREE.Vector3(), B = new THREE.Vector3(), D = new THREE.Vector3(), n = new THREE.Vector3()
-    T.forEach((t, i) => { let [a, b, c] = t.map(j => V[j]); A.set(...a); B.set(...b).sub(A); D.set(...c).sub(A); n.crossVectors(B, D).normalize(); if (n.y < 0) { [b, c] = [c, b]; n.negate() } k.raw([...a, ...b, ...c], [n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z], [a[0] / 4, a[2] / 4, 17, b[0] / 4, b[2] / 4, 17, c[0] / 4, c[2] / 4, 17], ['#f7f6f2', '#efeee9', '#fbfaf7'][i % 3]); for (const [p, q] of [[a, b], [b, c]]) k.rod([p[0], p[1] + .02, p[2]], [q[0], q[1] + .02, q[2]], .035, '#c9c8c2', { seg: 4 }) })
+    T.forEach((t, i) => { let [a, b, c] = t.map(j => V[j]); A.set(...a as V3); B.set(...b as V3).sub(A); D.set(...c as V3).sub(A); n.crossVectors(B, D).normalize(); if (n.y < 0) { [b, c] = [c, b]; n.negate() } k.raw([...a, ...b, ...c], [n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z], [a[0] / 4, a[2] / 4, 17, b[0] / 4, b[2] / 4, 17, c[0] / 4, c[2] / 4, 17], ['#f7f6f2', '#efeee9', '#fbfaf7'][i % 3]); for (const [p, q] of [[a, b], [b, c]]) k.rod([p[0], p[1] + .02, p[2]], [q[0], q[1] + .02, q[2]], .035, '#c9c8c2', { seg: 4 }) })
     k.slab(big, 3.62, .16, '#f4f2ec')
     // the wordmark stands on the front lip
     k.logo('nvidia-color', 2, .3, '#76b900', -5.4, 4, 5.9); k.logo('nvidia-text', 1.45, .3, '#16181a', 1.2, 4.2, 5.9, { max: 9.4 }); k.box(16, .16, .3, '#2a2e31', -.6, 3.85, 5.95)
     P.door(k, -1, 5.75, 2.6, 1.5, '#f0eee8', 0); for (const x of [-6, -4, 3, 5]) P.planter(k, x, 6.7, 1.3, .5, 0)
   })
-  const fans = [], v = kick(4)
+  const fans: THREE.Object3D[] = [], v = kick(4)
   // rooftop graphics card, spinning
   sub(g, k => { k.box(5.6, .5, 2.7, '#1c1f21', 0, 0, 0).box(5.7, .12, 2.8, '#76b900', 0, .2, 0).box(.16, 1, 2.9, '#c3c9cc', -2.9, -.3, 0); for (let i = 0; i < 11; i++) k.box(.3, .1, .3, '#e3b04b', -2.1 + i * .42, 0, 1.5) }, 5.4, 6.4, -3.4)
   for (const x of [4, 6.8]) { sub(g, k => k.cyl(1.16, 1.16, .1, '#0f1112', 0, 0, 0, { seg: 28 }), x, 6.9, -3.4); fans.push(sub(g, k => { for (let i = 0; i < 9; i++) k.at(0, 0, 0, i * TAU / 9, () => k.box(.92, .05, .3, '#3b4146', .58, 0, 0, { rx: .3 })); k.cyl(.3, .3, .1, '#76b900', 0, 0, 0) }, x, 7.03, -3.4)) }
   return { group: g, tick: (dt, t) => { const e = v.step(dt); fans.forEach(f => f.rotation.y += dt * (4 + e * 30)) }, act: () => { v.go(); ctx.airdrop() } }
 }
 
-function google(ctx) {
+function google(ctx: Ctx): Building {
   const G = ['#4285f4', '#ea4335', '#fbbc05', '#34a853']
   const g = base(12, k => {
     const o = round(19, 12.5, 4.6, 0, 0, 7); k.mass(o, 0, 4.4, { floors: 4, bay: .9, c: '#f3f2ee', glass: '#d6e6ec', style: 'fins', fins: ['#eceae4', '#eceae4', '#eceae4', G[0], '#eceae4', '#eceae4', G[1], '#eceae4', '#eceae4', '#eceae4', G[2], '#eceae4', '#eceae4', G[3]], slab: .24, roof: '#dfe0dd' })
@@ -47,7 +49,7 @@ function google(ctx) {
   return { group: g, tick: (dt, t) => { big = Math.max(0, big - dt * .7); sp.forEach((s, i) => { s.rotation.y = t * (1 + i * .2); s.scale.setScalar(1 + ease(big) * 1.5 + Math.sin(t * 2 + i) * .06) }); pin.position.y = 4.8 + Math.abs(Math.sin(t * 1.6)) * .3; yt.rotation.y = Math.sin(t * .6) * .3 }, act: () => { big = 1; ctx.burst(g, 0, 7, 0, 40, G) } }
 }
 
-function microsoft(ctx) {
+function microsoft(ctx: Ctx): Building {
   const C = ['#f25022', '#7fba00', '#00a4ef', '#ffb900']
   const g = base(101, k => {
     k.mass(rect(18, 7.6, 0, -2.6), 0, 4.4, { floors: 4, c: '#e9e9e4', glass: '#c3dcea', bay: 1, style: 'ribbon', wall: 'conc' }); P.roofscape(k, 0, 4.5, -2.6, 16, 6, 7); P.solar(k, 5.4, 4.5, -2.4, 5, 3)
@@ -61,7 +63,7 @@ function microsoft(ctx) {
   return { group: g, tick(dt, t) { dots.forEach((d, i) => { const a = -(t * 2.2 - i * .35 + Math.sin(t * 2.2 - i * .35) * .6); d.position.set(-4.4 + Math.cos(a) * 2.5, 13.4 + Math.sin(a) * 2.5, .4) }) }, act() { n = n >= 99 ? 12 : Math.min(99, n + 16); s.userData.set(`Updating ${n}%`); ctx.burst(g, 0, 7, -1, 24, C) } }
 }
 
-function apple(ctx) {
+function apple(ctx: Ctx): Building {
   // the ring: four storeys of curved glass with an orchard in the middle
   const g = base(102, k => {
     const R = 9.6, r = 6.3; k.mass(circle(R, 64), 0, 2.9, { floors: 4, c: '#f7f6f3', glass: '#d3e3e6', bay: 1.4, slab: .2, roof: '#d8dad8', roofT: 'metal', hole: circle(r, 48), para: .16 })
@@ -76,7 +78,7 @@ function apple(ctx) {
   return { group: g, tick(dt, t) { const e = v.step(dt); mark.rotation.y = .1 + Math.sin(e * TAU) * 1.2 + (e ? (1 - e) * TAU : 0); mark.position.y = 3.05 + Math.sin(e * Math.PI) * 2 }, act() { v.go(); ctx.burst(g, 0, 4, 7, 40, ['#5ebd3e', '#ffb900', '#f78200', '#e23838', '#973999', '#009cdf']) } }
 }
 
-function amazon(ctx) {
+function amazon(ctx: Ctx): Building {
   const g = base(103, k => {
     k.mass(rect(6, 5.4, -3.6, -3), 0, 10, { floors: 9, c: '#e6e4dd', glass: '#a8c6cf', bay: .85, slab: .14, mull: '#59646b' }); P.hvac(k, -4.6, 10.1, -3.6, .9); P.fanbox(k, -2.4, 10.1, -3.8); k.logo('aws-color', 1.9, .25, ['#ff9900', '#232f3e'], -3.6, 10.5, -.7); k.box(4, .14, .3, '#555', -3.6, 10.36, -.6)
     // AWS block
@@ -89,11 +91,11 @@ function amazon(ctx) {
   return { group: g, tick(dt, t) { const e = v.step(dt); drones.forEach((d, i) => { const r = 5.4 + Math.sin(e * Math.PI) * 7, a = t * (.5 + e) + i * TAU / 5; d.position.set(Math.cos(a) * r, 7.4 + Math.sin(t * 2 + i) * .5 + Math.sin(e * Math.PI) * 5 + i * .5, Math.sin(a) * r); d.rotation.y = -a }) }, act() { v.go(); ctx.whoosh() } }
 }
 
-function meta(ctx) {
+function meta(ctx: Ctx): Building {
   const B = '#0866ff', g = base(13, k => {
     // a long deck with a park on its roof
     k.mass(rect(14.4, 9.6, 0, -.6), 0, 4, { floors: 3, style: 'fins', fins: ['#f4f3ef', '#f4f3ef', B], c: '#f4f3ef', glass: '#bcd8ea', bay: .62, roof: '#86b04e', roofT: 'grass', para: .5 })
-    const y = 4.08; k.tube([[-6, y, 2.4], [-2.6, y, .6], [.6, y, 1.8], [3.4, y, -1.4], [6.4, y, -3.2]], .42, '#dccfae', { seg: 6, k: 8 }).g.at(-1).scale(1, .06, 1).translate(0, y * .94, 0)
+    const y = 4.08; k.tube([[-6, y, 2.4], [-2.6, y, .6], [.6, y, 1.8], [3.4, y, -1.4], [6.4, y, -3.2]], .42, '#dccfae', { seg: 6, k: 8 }).g.at(-1)!.scale(1, .06, 1).translate(0, y * .94, 0)
     for (let i = 0; i < 22; i++) { const a = -6.4 + k.r() * 12.8, b = -4.7 + k.r() * 8; if (Math.abs(b - 1.4 + a * .3) > 1.3 && !(a > 1 && b > 0)) P.oak(k, a, b, .6 + k.r() * .3, y) } P.parasol(k, -4.4, -.4, '#e8a13a', y); P.bench(k, -.6, 2.8, 0, y); P.crowd(k, 0, 1.4, 9, 2.6, 7, y)
     k.at(7.75, 0, -.6, Math.PI / 2, () => { k.box(8.6, 1.9, .14, '#ffffff', 0, 1.7, 0); k.lockup('meta-color', 'Meta', 7.4, .82, .1, 0, 2.2, .08, { c: '#1c2b33', mc: B, mk: 1.5 }) }); k.lockup('meta-color', 'Meta', 7, .95, .2, -2.6, 4.7, 4, { c: '#1c2b33', mc: B, mk: 1.6 }); k.box(7.4, .12, .3, '#dfe3e6', -2.6, 4.58, 4.05)
     P.door(k, 1, 4.25, 2.6, 1.6, B, 0)
@@ -103,7 +105,7 @@ function meta(ctx) {
   return { group: g, tick: (dt, t) => { l.rotation.y = .5 + Math.sin(t * .8) * .35; l.position.y = 4.05 + Math.max(0, Math.sin(t * 3)) * .12; like.rotation.y = Math.sin(t * .5) * .3; if (rain > 0) { rain -= dt; ctx.burst(g, (Math.random() - .5) * 12, 11, (Math.random() - .5) * 8, 3, ['#7fb77a', '#a9d39e'], .4) } }, act: () => { rain = 2.4 } }
 }
 
-function tesla(ctx) {
+function tesla(ctx: Ctx): Building {
   const R = '#cc0000', g = base(105, k => {
     k.mass(rect(14.6, 8.6, 0, -1.4), 0, 4.2, { style: 'blank', wall: 'metal', c: '#eef0f0', roof: '#d3d5d3' }); k.box(14.7, .34, 8.7, R, 0, 3.3, -1.4); k.mass(rect(6.4, 2.2, 3.4, 3.4), 0, 3, { floors: 2, c: '#f2f3f3', glass: '#4b5a64', mull: '#22282d', bay: 1.05 })
     // sawtooth skylights with solar on the slopes
@@ -116,9 +118,9 @@ function tesla(ctx) {
   const line = [0, 1, 2].map(i => sub(g, k => P.carBody(k, ['#f2f3f3', R, '#23272c'][i], 0)))
   return { group: g, tick(dt, t) { const e = v.step(dt); cab.rotation.y += dt * (.5 + e * 16); line.forEach((c, i) => { const q = (t * .12 + i / 3) % 1; c.position.set(-5.8 + i * 2.1, .06, 2.4 + q * 5.2); c.scale.setScalar(clamp(Math.min(q, 1 - q) * 8, .01, 1)) }) }, act() { v.go(); ctx.whoosh() } }
 }
-export function cyber(k, c) { const s = new THREE.Shape(); [[-.85, .2], [.85, .2], [.86, .42], [.2, .82], [-.25, .8], [-.86, .52]].forEach((p, i) => s[i ? 'lineTo' : 'moveTo'](...p)); const e = new THREE.ExtrudeGeometry(s, { depth: .78, bevelEnabled: false }); e.translate(0, 0, -.39); e.rotateY(-Math.PI / 2); k.add(e, c, 0, 0, 0, { t: 'metal' }).box(.66, .03, .8, '#20262c', 0, .68, .32, { rx: .52 }).box(.7, .05, .04, '#ffffff', 0, .4, .86, { to: 'glow' }).box(.7, .05, .04, '#e0261c', 0, .48, -.87, { to: 'glow' }); for (const a of [-.55, .55]) for (const x of [-.38, .38]) { const w = new THREE.CylinderGeometry(.18, .18, .12, 12); w.rotateZ(Math.PI / 2); k.add(w, '#191b1f', x, .18, a) } return k }
+export function cyber(k: Kit, c: Paint) { const s = new THREE.Shape(); [[-.85, .2], [.85, .2], [.86, .42], [.2, .82], [-.25, .8], [-.86, .52]].forEach((p, i) => s[i ? 'lineTo' : 'moveTo'](...p as [number, number])); const e = new THREE.ExtrudeGeometry(s, { depth: .78, bevelEnabled: false }); e.translate(0, 0, -.39); e.rotateY(-Math.PI / 2); k.add(e, c, 0, 0, 0, { t: 'metal' }).box(.66, .03, .8, '#20262c', 0, .68, .32, { rx: .52 }).box(.7, .05, .04, '#ffffff', 0, .4, .86, { to: 'glow' }).box(.7, .05, .04, '#e0261c', 0, .48, -.87, { to: 'glow' }); for (const a of [-.55, .55]) for (const x of [-.38, .38]) { const w = new THREE.CylinderGeometry(.18, .18, .12, 12); w.rotateZ(Math.PI / 2); k.add(w, '#191b1f', x, .18, a) } return k }
 
-function anthropic(ctx) {
+function anthropic(ctx: Ctx): Building {
   const CL = '#d97757', IV = '#f0eee6', g = base(16, k => {
     k.mass(rect(13.4, 8.4, 0, -1), 0, 5, { floors: 4, style: 'grid', c: '#e9e5d8', glass: '#b7ccc8', bay: 1.35, trim: IV, roof: '#d8d2c2' }); k.mass(rect(5, 1.4, -4.2, 3.7), 0, 3.6, { style: 'grid', floors: 3, c: '#c4694a', glass: '#c6d2cc', bay: 1.25, roof: '#d8d2c2' })
     k.at(6.95, 0, -1, Math.PI / 2, () => { k.box(8.2, 1.1, .12, IV, 0, 3.85, 0); k.logo('anthropic-text', .62, .1, '#191919', 0, 4.1, .07, { max: 7 }) }); k.box(13.6, 1, .16, IV, 0, 4.05, 3.36); k.logo('anthropic-text', .6, .14, '#191919', 1.6, 4.26, 3.45, { max: 8.4 })
@@ -131,12 +133,12 @@ function anthropic(ctx) {
   })
   const c = sub(g, k => M.clawd(k), 5.35, 5.1, 2.1); c.scale.setScalar(1.5)
   const star = sub(g, k => { k.logo('claude-color', 2.6, .4, CL, 0, -1.3, -.2) }, 4.8, 9.4, -2.6); sub(g, k => k.cyl(.07, .1, 3.2, '#55524a', 0, 0, 0, { seg: 6 }), 4.8, 5.1, -2.6)
-  const cones = []; for (let i = 0; i < 18; i++) { const a = i * TAU / 18; cones.push(sub(g, q => P.cone(q, 0, 0, 0), Math.cos(a) * 7.7, 0, -.6 + Math.sin(a) * 5.4)) }
+  const cones: THREE.Object3D[] = []; for (let i = 0; i < 18; i++) { const a = i * TAU / 18; cones.push(sub(g, q => P.cone(q, 0, 0, 0), Math.cos(a) * 7.7, 0, -.6 + Math.sin(a) * 5.4)) }
   let n = 4; const v = kick(2.4)
   return { group: g, tick: (dt, t) => { const e = v.step(dt); star.rotation.y = t * .6 + e * 9; c.position.y = 5.1 + Math.abs(Math.sin(t * 2.2)) * .18 + Math.sin(e * Math.PI) * 2.6; c.rotation.y = .35 + Math.sin(t * .9) * .4 + e * TAU; cones.forEach((q, i) => q.scale.setScalar(Math.max(.001, q.scale.x + ((i * 7 % 18 < n ? 1.2 : 0) - q.scale.x) * on(0, dt, 9)))) }, act: () => { v.go(); n = n >= 18 ? 4 : Math.min(18, n + 5); ctx.burst(g, 5.35, 6, 2.1, 18, [CL, IV]) } }
 }
 
-function openai(ctx) {
+function openai(ctx: Ctx): Building {
   const W = '#efede6', g = base(15, k => {
     // courtyard block in pale stone, with a crane that never leaves
     k.mass(rect(14, 11.6, 0, -.4), 0, 4.6, { floors: 4, style: 'grid', c: W, glass: '#c3d0d0', bay: 1.15, roof: '#dcd8cd', hole: rect(5.6, 4.4, .6, -.6) }); k.mass(rect(14, 2.8, 0, -4.8), 4.6, 2.3, { floors: 2, style: 'grid', c: W, glass: '#c3d0d0', bay: 1.15, roof: '#dcd8cd' })
@@ -147,14 +149,14 @@ function openai(ctx) {
     P.hvac(k, 5.2, 7, -4.8, .9); P.hvac(k, 3.4, 7, -4.8, .9); P.solar(k, -3.4, 7, -4.7, 5, 1); for (let i = 0; i < 8; i++) k.box(.09, .09, 2.2, '#a06a3e', 3.9 + i * .34, 6.1, 3.4, { t: 'wood' }); for (const x of [3.9, 6.3]) for (const z of [2.5, 4.3]) k.box(.1, 1.5, .1, '#a06a3e', x, 4.65, z); P.crowd(k, 5, 3.4, 2, 1.4, 4, 4.7)
     P.door(k, 0, 5.55, 2.6, 1.5, W, 0)
   })
-  const bub = (c, w, h, dots) => k => { const s = new THREE.Shape(), r = .5; s.moveTo(-w / 2 + r, 0); s.lineTo(-w / 2 + .5, 0); s.lineTo(-w / 2 + .1, -.6); s.lineTo(-w / 2 + 1.3, 0); s.lineTo(w / 2 - r, 0); s.quadraticCurveTo(w / 2, 0, w / 2, r); s.lineTo(w / 2, h - r); s.quadraticCurveTo(w / 2, h, w / 2 - r, h); s.lineTo(-w / 2 + r, h); s.quadraticCurveTo(-w / 2, h, -w / 2, h - r); s.lineTo(-w / 2, r); s.quadraticCurveTo(-w / 2, 0, -w / 2 + r, 0); k.plate(s, .4, c, 0, 0, -.2); if (dots) for (let i = 0; i < 3; i++) k.ball(.2, '#6b6b68', (i - 1) * .7, h / 2, .2); else for (let i = 0; i < 3; i++) k.box(i === 2 ? w * .4 : w * .68, .16, .08, '#ffffff', i === 2 ? -w * .14 : 0, h * .68 - i * .42, .22) }
+  const bub = (c: Paint, w: number, h: number, dots?: number) => (k: Kit) => { const s = new THREE.Shape(), r = .5; s.moveTo(-w / 2 + r, 0); s.lineTo(-w / 2 + .5, 0); s.lineTo(-w / 2 + .1, -.6); s.lineTo(-w / 2 + 1.3, 0); s.lineTo(w / 2 - r, 0); s.quadraticCurveTo(w / 2, 0, w / 2, r); s.lineTo(w / 2, h - r); s.quadraticCurveTo(w / 2, h, w / 2 - r, h); s.lineTo(-w / 2 + r, h); s.quadraticCurveTo(-w / 2, h, -w / 2, h - r); s.lineTo(-w / 2, r); s.quadraticCurveTo(-w / 2, 0, -w / 2 + r, 0); k.plate(s, .4, c, 0, 0, -.2); if (dots) for (let i = 0; i < 3; i++) k.ball(.2, '#6b6b68', (i - 1) * .7, h / 2, .2); else for (let i = 0; i < 3; i++) k.box(i === 2 ? w * .4 : w * .68, .16, .08, '#ffffff', i === 2 ? -w * .14 : 0, h * .68 - i * .42, .22) }
   const b1 = sub(g, bub('#ffffff', 3, 1.8, 1), -3.6, 8, -3.6), b2 = sub(g, bub('#10a37f', 3.4, 1.9), .8, 8.2, -3.2)
   const blossom = sub(g, k => k.logo('openai', 2.2, .35, '#0d0d0d', 0, -1.1, -.18), 5.6, 9.2, -4.6), v = kick(2.4), floors = [...Array(5)].map((_, i) => { const f = sub(g, k => k.mass(rect(3, 2.4), 0, 1.15, { floors: 1, style: 'grid', c: W, bay: 1, roof: '#dcd8cd', para: .1 }), -5.2, 4.62 + i * 1.2, 2.6); f.scale.set(1, .001, 1); f.visible = false; return f })
   const crane = sub(g, q => { q.box(.3, 7.6, .3, '#e8a72c', 0, -6, 0).box(5.6, .24, .24, '#e8a72c', 1.4, 1.6, 0).box(.8, .6, .6, '#5b5b66', -1.3, 1.1, 0).box(.04, 2, .04, '#333', 3.4, -.4, 0).box(.9, .3, .6, '#d5d1c4', 3.4, -.7, 0); for (let i = 0; i < 7; i++) q.box(.4, .05, .4, '#c78a1a', 0, -5.4 + i, 0) }, -6.6, 8.4, 1); let n = 0
   return { group: g, tick: (dt, t) => { const e = v.step(dt); b1.position.y = 8 + Math.sin(t * 1.4) * .12; b2.position.y = 8.2 + Math.sin(t * 1.4 + 1) * .12; b2.scale.setScalar(1 + Math.sin(e * Math.PI) * .4); blossom.rotation.y = t * .5; crane.rotation.y = Math.sin(t * .4) * .8 - .4; floors.forEach((f, i) => { const s = f.scale.y + ((i < n ? 1 : .001) - f.scale.y) * on(0, dt, 7); f.scale.y = s; f.visible = s > .02 }); crane.position.y += (8.4 + n * 1.2 - crane.position.y) * on(0, dt, 5) }, act: () => { v.go(); n = n >= 5 ? 0 : n + 1; ctx.burst(g, -5.2, 5 + n * 1.2, 2.6, 20, ['#d9cdb8', '#e8a72c']) } }
 }
 
-export function spacexai(ctx) {
+export function spacexai(ctx: Ctx): Building {
   const g = base(17, k => {
     k.mass(rect(8.6, 8.4, -2.6, -1.4), 0, 5, { floors: 4, c: '#5d6673', glass: '#6d8492', mull: '#242a32', bay: .95, slab: .2, trim: '#79828e', roof: '#8a919b' }); k.box(8.8, 1.25, .2, '#14171c', -2.6, 3.75, 2.92); k.text('SPACEXSI', .62, .14, '#f4f6f8', -2.6, 4.08, 3, { track: 9, max: 7.6 }); k.at(1.78, 0, -1.4, Math.PI / 2, () => { k.box(8.6, 1.25, .14, '#14171c', 0, 3.75, 0); k.logo('spacex', .8, .1, '#f4f6f8', 0, 4, .08, { max: 6 }) })
     P.solar(k, -4.6, 5.1, -.4, 3.4, 2); for (let i = 0; i < 3; i++) k.cyl(.32, .32, 1.2, '#f0f1f2', -6 + i * .8, 5.1, -4.8, { seg: 12 }).dome(.32, '#f0f1f2', -6 + i * .8, 6.3, -4.8, { seg: 12 }); for (let i = 0; i < 6; i++) P.fanbox(k, -3 + (i % 3) * 1.1, 5.1, -4.8 + Math.floor(i / 3) * 1.1, .85); k.at(-3.2, 5.12, 1.6, 0, () => P.tile(k, 'grok', 1.7, '#0b0c0e', '#ffffff', 0, 0, 0, { m: .56 })); k.at(-.8, 5.12, 1.6, 0, () => P.tile(k, 'x', 1.7, '#0b0c0e', '#ffffff', 0, 0, 0, { m: .5 }))
@@ -169,7 +171,7 @@ export function spacexai(ctx) {
   return { group: g, tick: (dt, t) => { if (f > 0) { f = Math.max(0, f - dt / 8); const q = 1 - f, h = q < .45 ? (q / .45) ** 2.4 : q < .55 ? 1 : (1 - (q - .55) / .45) ** 2; rocket.position.y = .85 + h * 38; rocket.rotation.z = Math.sin(q * 9) * .06 * h; flame.visible = f > 0 && (q < .5 || q > .72); flame.scale.y = .7 + Math.random() * .6; if (h < .12) ctx.burst(g, 4.7, .8, 1, 4, ['#f3ece0', '#d8d2c8', '#c9c4bc'], 1.6) } else { flame.visible = false; rocket.position.y = .85; rocket.rotation.z = 0 } arms.scale.x = 1 + Math.sin(clamp(f * 1.3) * Math.PI) * .5 }, act: () => { if (!f) { f = 1; ctx.whoosh() } } }
 }
 
-const c = (id, name, year, make, h, line, verb, status) => ({ id, name, year, make, h, line, verb, status })
+const c = (id: string, name: string, year: number, make: Company['make'], h: number, line: string, verb: string, status: string): Company => ({ id, name, year, make, h, line, verb, status })
 export const GIANTS = [
   c('microsoft', 'Microsoft', 1975, microsoft, 14, 'The building has been restarting since Tuesday. Your meeting is inside.', 'Install update', 'Public. Has a Copilot for this sentence.'),
   c('apple', 'Apple', 1976, apple, 6, 'Announces intelligence every summer. The queue is for the box.', 'One more thing', 'Public. Courageously waiting.'),

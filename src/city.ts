@@ -1,56 +1,58 @@
 // The street grid and everything the city itself owns: roads, lots, ordinary blocks, the letter buildings, the viaduct, signs and traffic.
 import * as THREE from 'three'
+import type { Outline } from './types.ts'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
-import { Kit, LAYER, TAU, rng, sign, uber, rect, round, circle, clamp } from './kit.js'
-import * as P from './parts.js'
+import { Kit, type Layer, type MassOpts, type Paint, LAYER, TAU, rng, sign, uber, rect, round, circle, clamp } from './kit.ts'
+import * as P from './parts.ts'
 import GLYPHS from './glyphs.json'
-import { DISTRICTS, inSuper } from './layout.js'
+import { DISTRICTS, inSuper } from './layout.ts'
 
 export const PITCH = 20                                // a block is 16 of land, the rest road and pavement
-export const NS = [], EW = []                          // street centre lines
+export const NS: number[] = [], EW: number[] = []                          // street centre lines
 for (let i = 0; i < 9; i++) NS.push(26 + i * PITCH, -26 - i * PITCH)
 for (let j = -9; j < 9; j++) EW.push(-20 + j * PITCH)
-export const COLS = [16, 36, 56, 76, 96, 116, 136, 156, 176].flatMap(x => [x, -x]), ROWS = []
+export const COLS = [16, 36, 56, 76, 96, 116, 136, 156, 176].flatMap(x => [x, -x]), ROWS: number[] = []
 for (let j = -8; j < 9; j++) ROWS.push(-10 + j * PITCH)
 // the lot the letters stand on: three blocks by two, straight across the head of the avenue
 export const SITE = [-24.25, -58.25, 44.25, -21.75], SITE_C = [10, -40]
-export const inSite = (x, z, m = 0) => x > SITE[0] - m && x < SITE[2] + m && z > SITE[1] - m && z < SITE[3] + m
+export const inSite = (x: number, z: number, m = 0) => x > SITE[0] - m && x < SITE[2] + m && z > SITE[1] - m && z < SITE[3] + m
 const { PAINT } = P, ROAD = '#45423f', AVE = 6.15
 
 // ---------- lots: rounded slabs, one instance per lot and layer. The shader keeps the corner radius constant at any size.
-const LAYERS = [[.42, .02, PAINT, 'plain'], [.34, .026, ROAD, 'asphalt'], [0, .11, '#dcd8cd', 'conc'], [-.17, .121, '#bdb7aa', 'paver'], [-1.05, .131, P.GRASS, 'grass']]
-function slabGeo(color, layer) {
-  const n = 6, ring = [], pos = [], nor = [], cs = [], uvl = [], col = [], C = new THREE.Color(color), L = LAYER[layer]
+const LAYERS: [out: number, height: number, color: string, layer: Layer][] = [[.42, .02, PAINT, 'plain'], [.34, .026, ROAD, 'asphalt'], [0, .11, '#dcd8cd', 'conc'], [-.17, .121, '#bdb7aa', 'paver'], [-1.05, .131, P.GRASS, 'grass']]
+function slabGeo(color: string, layer: Layer) {
+  const n = 6, ring: number[][] = [], pos: number[] = [], nor: number[] = [], cs: number[] = [], uvl: number[] = [], col: number[] = [], C = new THREE.Color(color), L = LAYER[layer]
   ;[[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]].forEach(([a, b, q]) => { for (let i = 0; i <= n; i++) { const t = (q + i / n) * Math.PI / 2; ring.push([Math.cos(t), Math.sin(t), a, b]) } })
-  const v = (x, y, z, nx, ny, nz, a, b) => { pos.push(x, y, z); nor.push(nx, ny, nz); cs.push(a, b); uvl.push(0, 0, L); col.push(C.r, C.g, C.b) }
+  const v = (x: number, y: number, z: number, nx: number, ny: number, nz: number, a: number, b: number) => { pos.push(x, y, z); nor.push(nx, ny, nz); cs.push(a, b); uvl.push(0, 0, L); col.push(C.r, C.g, C.b) }
   ring.forEach(([x, z, a, b], i) => { const [x2, z2, a2, b2] = ring[(i + 1) % ring.length]
     v(0, 1, 0, 0, 1, 0, 0, 0); v(x2, 1, z2, 0, 1, 0, a2, b2); v(x, 1, z, 0, 1, 0, a, b)
     for (const [p, y] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) p ? v(x2, y, z2, x2, 0, z2, a2, b2) : v(x, y, z, x, 0, z, a, b) })
-  const g = new THREE.BufferGeometry(), A = (k, d, s) => g.setAttribute(k, new THREE.Float32BufferAttribute(d, s)); A('position', pos, 3); A('normal', nor, 3); A('cs', cs, 2); A('uvl', uvl, 3); A('color', col, 3); return g
+  const g = new THREE.BufferGeometry(), A = (k: string, d: number[], s: number) => g.setAttribute(k, new THREE.Float32BufferAttribute(d, s)); A('position', pos, 3); A('normal', nor, 3); A('cs', cs, 2); A('uvl', uvl, 3); A('color', col, 3); return g
 }
 export class Lots {
-  constructor(scene, n, lift = 0, radius = 2) {
+  lift: number; r: number; m: THREE.InstancedMesh<THREE.BufferGeometry>[]
+  constructor(scene: THREE.Scene, n: number, lift = 0, radius = 2) {
     this.lift = lift; this.r = radius; this.m = LAYERS.map(([, , c, l]) => {
       const g = slabGeo(c, l), dim = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); g.setAttribute('dim', dim)
-      const tile = { plain: 5, asphalt: 9, conc: 3.2, paver: 2.4, grass: 9 }[l], M = uber({ key: 'lot', uniforms: { uTile: { value: tile } }, head: 'attribute vec2 cs;attribute vec4 dim;uniform float uTile;\n', vert: `
+      const tile = ({ plain: 5, asphalt: 9, conc: 3.2, paver: 2.4, grass: 9 } as Partial<Record<Layer, number>>)[l], M = uber({ key: 'lot', uniforms: { uTile: { value: tile } }, head: 'attribute vec2 cs;attribute vec4 dim;uniform float uTile;\n', vert: `
         {float r=min(dim.z,min(dim.x,dim.y));transformed=vec3(cs.x*(dim.x-r)+position.x*r,position.y*dim.w,cs.y*(dim.y-r)+position.z*r);vec4 w=instanceMatrix*vec4(transformed,1.);vUvA=(normal.y>.5?w.xz:vec2(w.x+w.z,w.y))/uTile;}` })
       const m = new THREE.InstancedMesh(g, M, n); m.receiveShadow = true; m.castShadow = false; m.frustumCulled = false; for (let i = 0; i < n; i++) m.setMatrixAt(i, ZERO); scene.add(m); return m
     })
   }
   // x0,z0,x1,z1; `on` picks layers, `y` sinks the whole slab
-  set(i, [x0, z0, x1, z1], y = 0, on = 31, r = this.r) {
+  set(i: number, [x0, z0, x1, z1]: number[], y = 0, on = 31, r = this.r) {
     this.m.forEach((m, j) => { const [out, h] = LAYERS[j]; if (!(on >> j & 1)) return m.setMatrixAt(i, ZERO); const hx = (x1 - x0) / 2 + out, hz = (z1 - z0) / 2 + out
-      if (hx < .05 || hz < .05) return m.setMatrixAt(i, ZERO); m.setMatrixAt(i, M4.makeTranslation((x0 + x1) / 2, y, (z0 + z1) / 2)); m.geometry.attributes.dim.setXYZW(i, hx, hz, Math.max(.2, r + out), h + this.lift) })
+      if (hx < .05 || hz < .05) return m.setMatrixAt(i, ZERO); m.setMatrixAt(i, M4.makeTranslation((x0 + x1) / 2, y, (z0 + z1) / 2)); (m.geometry.attributes.dim as THREE.BufferAttribute).setXYZW(i, hx, hz, Math.max(.2, r + out), h + this.lift) })
   }
-  hide(i) { this.m.forEach(m => m.setMatrixAt(i, ZERO)) }
+  hide(i: number) { this.m.forEach(m => m.setMatrixAt(i, ZERO)) }
   done() { this.m.forEach(m => { m.instanceMatrix.needsUpdate = true; m.geometry.attributes.dim.needsUpdate = true }) }
 }
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0), M4 = new THREE.Matrix4()
 
-export function buildCity(scene) {
+export function buildCity(scene: THREE.Scene) {
   const k = new Kit(3)
   k.box(1800, .1, 1800, '#7fa552', 0, -.2, 0, { t: 'grass' }).box(374, .1, 364, ROAD, 0, -.1, -10, { t: 'asphalt' })
-  const y = .006, dash = (x, z, w, d) => k.box(w, .008, d, PAINT, x, y, z), clear = (x, z) => !inSite(x, z, 1)
+  const y = .006, dash = (x: number, z: number, w: number, d: number) => k.box(w, .008, d, PAINT, x, y, z), clear = (x: number, z: number) => !inSite(x, z, 1)
   for (const x of NS) for (let z = -150; z < 130; z += 2) if (EW.every(e => Math.abs(e - z) > 4.6) && clear(x, z)) dash(x, z, .08, .85)
   for (const s of [-1, 1]) for (let z = -18; z < 140; z += 2) if (EW.every(e => Math.abs(e - z) > 4.6)) dash(s * 3.8, z, .08, .85)
   for (const z of EW) for (let x = -150; x < 151; x += 2) if (Math.abs(x) > 9 && NS.every(e => Math.abs(e - x) > 4.6) && clear(x, z)) dash(x, z, .85, .08)
@@ -72,21 +74,21 @@ export function buildCity(scene) {
   mid.forEach((z, i) => lots.set(cells.length + i, [-1.55, z - 7.6, 1.55, z + 7.6], 0, 31, 1.5))
   back.forEach((z, i) => lots.set(cells.length + mid.length + i, [-4.2, z - 8.25, 4.2, z + 8.25]))
   const site = cells.length + mid.length + back.length; lots.set(site, SITE, 0, 31, 4); lots.done()
-  return { pave: on => { lots.set(site, SITE, 0, on ? 15 : 31, 4); lots.done() } }
+  return { pave: (on: boolean) => { lots.set(site, SITE, 0, on ? 15 : 31, 4); lots.done() } }
 }
 
 // ---------- the letters. Eleven office blocks that only make sense from the air, put up as the boom peaks
-const outline = ch => { const p = new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${GLYPHS.sans[ch][1]}"/></svg>`).paths.flatMap(q => SVGLoader.createShapes(q))[0].extractPoints(7); const f = q => { const o = q.map(v => [v.x, v.y]); const a = o[0], b = o.at(-1); if (Math.hypot(a[0] - b[0], a[1] - b[1]) < .01) o.pop(); return o }; return { pts: f(p.shape), hole: p.holes[0] && f(p.holes[0]) } }
+const outline = (ch: string) => { const p = new SVGLoader().parse(`<svg xmlns="http://www.w3.org/2000/svg"><path d="${(GLYPHS.sans as unknown as Record<string, [number, string]>)[ch][1]}"/></svg>`).paths.flatMap(q => SVGLoader.createShapes(q))[0].extractPoints(7); const f = (q: THREE.Vector2[]) => { const o = q.map(v => [v.x, v.y]); const a = o[0], b = o.at(-1)!; if (Math.hypot(a[0] - b[0], a[1] - b[1]) < .01) o.pop(); return o }; return { pts: f(p.shape), hole: p.holes[0] && f(p.holes[0]) } }
 export const TITLE_H = 8.4
-export function buildTitle(scene, craneAt) {
-  const STY = [
+export function buildTitle(scene: THREE.Scene, craneAt: (x: number, z: number, h: number) => ReturnType<typeof crane>) {
+  const STY: MassOpts[] = [
     { style: 'punch', wall: 'conc', c: '#d9cfba', bay: 1.25, trim: '#efe7d6', lintel: 1, band: 1 }, { style: 'ribbon', c: '#e4e1d8', glass: '#a9c3c8', bay: 1.2 }, { style: 'punch', wall: 'brick', c: '#b4614a', bay: 1.2, trim: '#eadfca', band: 1 },
     { style: 'grid', c: '#ece7da', glass: '#b3cccf', bay: 1.3 }, { style: 'curtain', c: '#dcdad2', glass: '#a6c0c9', bay: .95 }, { style: 'punch', wall: 'conc', c: '#c9b79a', bay: 1.2, trim: '#efe7d6', balcony: 1, lintel: 1 },
   ]
-  const letters = [], line = (word, z0, z1, pick) => {
+  const letters: { pts: Outline; hole?: Outline; sty: MassOpts }[] = [], line = (word: string, z0: number, z1: number, pick: number[]) => {
     const g = [...word].map(ch => { const o = outline(ch), xs = o.pts.map(p => p[0]), zs = o.pts.map(p => p[1]); return { ...o, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) } })
     const gap = 6.5, W = g.reduce((a, q) => a + q.x1 - q.x0 + gap, -gap), s = 64 / W; let pen = 0
-    g.forEach((q, i) => { const fx = p => [-22 + (pen + p[0] - q.x0) * s, z0 + (p[1] - q.z0) / (q.z1 - q.z0) * (z1 - z0)]; letters.push({ pts: q.pts.map(fx), hole: q.hole?.map(fx), sty: STY[pick[i]] }); pen += q.x1 - q.x0 + gap })
+    g.forEach((q, i) => { const fx = (p: number[]) => [-22 + (pen + p[0] - q.x0) * s, z0 + (p[1] - q.z0) / (q.z1 - q.z0) * (z1 - z0)]; letters.push({ pts: q.pts.map(fx), hole: q.hole?.map(fx), sty: STY[pick[i]] }); pen += q.x1 - q.x0 + gap })
   }
   line('TOKEN', -56, -41.4, [1, 0, 4, 2, 5]); line('VALLEY', -38.8, -24.2, [0, 1, 5, 3, 2, 4])
   const all = letters.map(({ pts, hole, sty }, i) => {
@@ -108,15 +110,15 @@ export function buildTitle(scene, craneAt) {
   const kk = new Kit(77); for (let x = -21; x < 42; x += 5.2) { P.oak(kk, x, -22.9, .62, .12); P.oak(kk, x + 2, -57.2, .7, .12); P.lamp(kk, x + 2.6, -22.5, .12) } for (const z of [-53, -46, -39, -32, -27]) { P.oak(kk, -23.3, z, .7, .12); P.oak(kk, 43.2, z, .7, .12) } P.crowd(kk, 24, -22.7, 34, .8, 26, .12); P.crowd(kk, -13, -22.7, 18, .8, 14, .12); for (let x = -18; x < 40; x += 9) P.bench(kk, x, -22.4, 0, .12); const plaza = kk.build(); scene.add(plaza)
   const cranes = [[-23, -40.2], [21, -40.2], [42.6, -40.2]].map(([x, z], i) => craneAt(x, z, 15 + i * 1.6))
   let was = -1
-  return { all, cranes, set(q) {
+  return { all, cranes, set(q: number) {
     if (q === was) return; if ((q > 0) !== (was > 0)) { farm.visible = q <= 0; plaza.visible = q > .7 } was = q; plaza.visible = q > .7
     all.forEach(({ m, uni, sc }, i) => { const u = clamp(q * 2 - (i * 5 % 11) / 11); uni.uTop.value = u >= 1 ? 99 : u * (TITLE_H + 1); m.visible = u > 0; m.castShadow = u >= 1; sc.visible = u > 0 && u < 1; sc.scale.y = Math.min(1, u + .22) })
     cranes.forEach((c, i) => { c.g.visible = q > 0 && (i === 1 ? true : q < 1) })
-  }, sell(on) { post.userData.set(on ? 'SOLD. Everything is an office now.' : 'Apricots. Not for sale.', on ? { bg: '#c8372b', fg: '#fff6e6' } : {}) } }
+  }, sell(on: boolean) { post.userData.set(on ? 'SOLD. Everything is an office now.' : 'Apricots. Not for sale.', on ? { bg: '#c8372b', fg: '#fff6e6' } : {}) } }
 }
 
 // ---------- token conveyor down the middle of the avenue, out of the mint
-export function buildBelt(scene) {
+export function buildBelt(scene: THREE.Scene) {
   const c = new Kit(5), Z = -21
   c.box(5, 5, 2.6, '#e2ddd0', 0, .1, Z - .4, { t: 'conc' }).box(5.3, .3, 2.9, '#f2a024', 0, 5.1, Z - .4).box(3, 1.7, .2, '#121317', 0, 2.5, Z + .86); c.text('TOKENS', .5, .12, '#2b2420', 0, 4.4, Z + .9, { track: 5, max: 4 })
   for (let z = -16; z < 135; z += 5) if (EW.every(e => Math.abs(e - z) > 2.4)) { c.box(.9, .4, 1, '#c9c4b8', 0, .1, z, { t: 'conc' }).box(.34, 2.2, .5, '#d9d5ca', 0, .4, z, { t: 'conc' }).plate([[-1.2, .55], [1.2, .55], [.2, -.1], [-.2, -.1]], .4, '#d9d5ca', 0, 1.95, z - .2) }
@@ -124,27 +126,27 @@ export function buildBelt(scene) {
   for (let z = -20; z < 100; z += .8) c.box(2.3, .02, .1, '#4c505b', 0, 2.7, z)
   const g = c.build(); scene.add(g); return g
 }
-export const beltPos = (s, lane, out) => out.set(lane * .92, 2.93, -20.4 + s * 158)
+export const beltPos = (s: number, lane: number, out: THREE.Vector3) => out.set(lane * .92, 2.93, -20.4 + s * 158)
 
 // ---------- the elevated line above the one cross street no campus ever swallows
 export const RAIL = { z: 20, y: 4.35 }
-export function buildRail(scene) {
+export function buildRail(scene: THREE.Scene) {
   const k = new Kit(12), { z, y } = RAIL; k.box(330, .3, 2, '#d5d1c6', 0, y - .3, z, { t: 'conc' }).box(330, .32, 1.2, '#bdb8ac', 0, y - .6, z, { t: 'conc' }); for (const s of [-1, 1]) k.box(330, .34, .12, '#e6e2d8', 0, y, z + s * .98).box(330, .06, .08, '#7d8287', 0, y, z + s * .42, { t: 'metal' })
   for (let x = -160; x <= 160; x += .9) k.box(.24, .03, 1.4, '#6d6258', x, y, z)
   for (let x = -156; x <= 156; x += 10) if (Math.abs(x) > 8 && NS.every(n => Math.abs(n - x) > 2.2)) k.cyl(.32, .4, y - .6, '#cbc6ba', x, 0, z, { seg: 12, t: 'conc' }).box(.7, .3, 1.7, '#cbc6ba', x, y - .85, z)
   for (const s of [-1, 1]) k.cyl(.32, .4, y - .6, '#cbc6ba', s * 7.2, 0, z, { seg: 12, t: 'conc' })
   // stations
-  for (const [x, n] of [[-26, 'Search'], [26, 'Compute'], [86, 'Robots']]) { for (const s of [-1, 1]) { k.box(9, .24, 1.1, '#c9c3b6', x, y - .1, z + s * 1.7, { t: 'paver' }).box(9, .05, .1, '#e8a72c', x, y + .14, z + s * 1.2); for (const q of [-4, 0, 4]) k.box(.1, 1.7, .1, '#4b5058', x + q, y + .1, z + s * 2).box(.3, y, .3, '#cbc6ba', x + q, 0, z + s * 2, { t: 'conc' }); k.box(9.4, .1, 1.7, '#c8372b', x, y + 1.8, z + s * 1.8, { t: 'seam' }); P.crowd(k, x, z + s * 1.75, 7, .5, 7, y + .14); k.at(x, y + 1.95, z + s * 2, 0, () => k.board(null, n, 3, .7, '#ffffff', '#1d2024', 0, 0, 0, { k: .55 })) } }
+  for (const [x, n] of [[-26, 'Search'], [26, 'Compute'], [86, 'Robots']] as const) { for (const s of [-1, 1]) { k.box(9, .24, 1.1, '#c9c3b6', x, y - .1, z + s * 1.7, { t: 'paver' }).box(9, .05, .1, '#e8a72c', x, y + .14, z + s * 1.2); for (const q of [-4, 0, 4]) k.box(.1, 1.7, .1, '#4b5058', x + q, y + .1, z + s * 2).box(.3, y, .3, '#cbc6ba', x + q, 0, z + s * 2, { t: 'conc' }); k.box(9.4, .1, 1.7, '#c8372b', x, y + 1.8, z + s * 1.8, { t: 'seam' }); P.crowd(k, x, z + s * 1.75, 7, .5, 7, y + .14); k.at(x, y + 1.95, z + s * 2, 0, () => k.board(null, n, 3, .7, '#ffffff', '#1d2024', 0, 0, 0, { k: .55 })) } }
   const line = k.build(); scene.add(line)
   const t = new THREE.Group(); for (let i = 0; i < 4; i++) { const q = new Kit(6); q.at(0, 0, 0, Math.PI / 2, () => { q.mass(round(1.5, 4.6, .3), .22, 1.35, { floors: 1, c: '#f4f2ec', mull: '#f4f2ec', glass: '#8fa9b4', bay: .8, slab: .55, roof: '#dedbd2', para: .06, base: 0 }); q.box(1.56, .2, 4.62, '#c8372b', 0, .5, 0); P.hvac(q, 0, 1.68, 0, .5); for (const a of [-1.5, 1.5]) q.box(1.2, .24, .8, '#2a2d33', 0, 0, a) }); const m = q.build(); m.position.x = -i * 4.9; t.add(m) } t.position.set(0, y + .05, z); scene.add(t)
   return { line, train: t }
 }
 
 // ---------- ordinary blocks, each about 15 across, with a few of everything
-const hip = (k, x, z, w, d, y, h, c) => k.plate([[-w / 2, 0], [w / 2, 0], [0, h]], d, c, x, y, z - d / 2, { t: 'wood' })
-export const BLOCKS = [
+const hip = (k: Kit, x: number, z: number, w: number, d: number, y: number, h: number, c: Paint) => k.plate([[-w / 2, 0], [w / 2, 0], [0, h]], d, c, x, y, z - d / 2, { t: 'wood' })
+export const BLOCKS: ((k: Kit) => void)[] = [
   // brick mid-rises round a yard with shops
-  k => { P.path(k, 0, 0, 14.6, 14.6); [[-3.9, -3.9, 6.2, 6, 5.6, '#a9563f'], [3.9, -4.2, 6, 5.4, 7.6, '#c08a63'], [-4.1, 3.9, 5.8, 5.8, 4.4, '#8e4636'], [3.9, 3.7, 6, 6.2, 5.6, '#b8694f']].forEach(([x, z, w, d, h, c], i) => { const y = k.mass(rect(w, d, x, z), .12, h, { style: 'punch', wall: 'brick', c, trim: '#e8dfcd', lintel: 1, band: 1, bay: 1.15, roof: '#b9b3a6' }); P.roofscape(k, x, y, z, w, d, 3); P.awning(k, x, 1.5, z + d / 2, w * .8, ['#c8372b', '#2f7d5c', '#d98a1f', '#2f66b0'][i]); P.door(k, x, z + d / 2 + .04, 1.6, 1.2, '#3b342e'); if (i === 1) P.tank(k, x + 1.4, y, z - 1) }) },
+  k => { P.path(k, 0, 0, 14.6, 14.6); ([[-3.9, -3.9, 6.2, 6, 5.6, '#a9563f'], [3.9, -4.2, 6, 5.4, 7.6, '#c08a63'], [-4.1, 3.9, 5.8, 5.8, 4.4, '#8e4636'], [3.9, 3.7, 6, 6.2, 5.6, '#b8694f']] as const).forEach(([x, z, w, d, h, c], i) => { const y = k.mass(rect(w, d, x, z), .12, h, { style: 'punch', wall: 'brick', c, trim: '#e8dfcd', lintel: 1, band: 1, bay: 1.15, roof: '#b9b3a6' }); P.roofscape(k, x, y, z, w, d, 3); P.awning(k, x, 1.5, z + d / 2, w * .8, ['#c8372b', '#2f7d5c', '#d98a1f', '#2f66b0'][i]); P.door(k, x, z + d / 2 + .04, 1.6, 1.2, '#3b342e'); if (i === 1) P.tank(k, x + 1.4, y, z - 1) }) },
   // corporate L with a car park
   k => { P.path(k, 0, 0, 14.6, 14.6); let y = k.mass(rect(13.4, 5, 0, -4.3), .12, 5.8, { c: '#ebe7dc', glass: '#a9c6cc', roof: '#cfcbc1' }); P.solar(k, -2.6, y, -4.4, 6, 3); P.hvac(k, 4, y, -4.6); y = k.mass(rect(4.8, 7.6, -4.3, 2.4), .12, 3.6, { style: 'ribbon', c: '#dedacd', glass: '#a9c6cc' }); P.roofscape(k, -4.3, y, 2.4, 4.8, 7.6, 3); P.parking(k, 2.8, 1.4, 7); P.parking(k, 2.8, 5.2, 7); P.door(k, 0, -1.7, 2.4, 1.6); for (const x of [-.6, 6.6]) P.oak(k, x, 3.2, .7) },
   // stepped glass tower
@@ -170,14 +172,14 @@ export const BLOCKS = [
 export const PARKS = [5, 6, 10], WORKS = [0, 1, 2, 3, 8, 9, 4]
 
 // a tower crane with a slewing jib
-export function crane(scene, x, z, h) {
+export function crane(scene: THREE.Scene, x: number, z: number, h: number) {
   const Y = '#eaa81e', k = new Kit(1); k.box(2, .4, 2, '#c9c5ba', 0, .1, 0, { t: 'conc' }); for (const a of [-.4, .4]) for (const b of [-.4, .4]) k.box(.1, h, .1, Y, a, .1, b); for (let i = 0; i < h - 1; i++) for (const s of [-1, 1]) k.rod([-.4, i, s * .4], [.4, i + 1, s * .4], .035, Y, { seg: 4 }).rod([s * .4, i, .4], [s * .4, i + 1, -.4], .035, Y, { seg: 4 })
   const t = new Kit(1); t.box(1, .9, 1, '#f1ede2', .1, h, .7).box(.8, .5, .06, '#25323b', .1, h + .3, 1.22).box(1, .3, 1, '#5a5d66', 0, h, 0); for (const s of [-1, 1]) t.box(13, .1, .1, Y, 4.4, h + .9, s * .35); t.box(13, .1, .1, Y, 4.4, h + 1.6, 0).box(1.7, 1.2, .9, '#8f9295', -2, h + .2, 0, { t: 'conc' }); for (let i = 0; i < 13; i++) t.rod([-2 + i, h + .9, .35], [-1.5 + i, h + 1.6, 0], .035, Y, { seg: 4 }).rod([-1.5 + i, h + 1.6, 0], [-1 + i, h + .9, -.35], .035, Y, { seg: 4 }); t.box(.1, 2.6, .1, Y, 0, h + .9, 0).rod([0, h + 3.4, 0], [8, h + 1.6, 0], .025, '#333').rod([0, h + 3.4, 0], [-2, h + 1.4, 0], .025, '#333').box(.03, h * .42, .03, '#333', 7.6, h * .5 + .9, 0).box(1.9, .34, .6, '#c9c5ba', 7.6, h * .5 + .6, 0, { t: 'conc' })
   const g = new THREE.Group(), tg = t.build(); g.add(k.build(), tg); g.position.set(x, 0, z); scene.add(g); return { g, tg, o: x + z }
 }
 
 // ---------- street furniture
-export function furniture(scene) {
+export function furniture(scene: THREE.Scene) {
   const late = new THREE.Group(); scene.add(late)
   const k = new Kit(71), r = rng(5)
   for (const x of [...NS, 8.5, -8.5]) for (const z of EW) if (Math.abs(x) < 130 && z > -105 && z < 125 && !inSite(x, z, 3) && !inSite(x + 3, z + 9, 1)) {
@@ -192,7 +194,7 @@ export function furniture(scene) {
     if (ave) for (const q of [6.6, 9.8, 13]) P.oak(k, a + Math.sign(x) * .6, z + q, .62, .12)
   }
   scene.add(k.build()); k.g = []
-  for (const [x, z, c, t] of [[-7, 31.5, '#c8372b', 'Pivot tacos'], [7, 32, '#2f7d5c', 'Series Bagels'], [7, 51, '#d98a1f', 'Runway ramen']]) {
+  for (const [x, z, c, t] of [[-7, 31.5, '#c8372b', 'Pivot tacos'], [7, 32, '#2f7d5c', 'Series Bagels'], [7, 51, '#d98a1f', 'Runway ramen']] as const) {
     k.at(x, .12, z, x < 0 ? Math.PI / 2 : -Math.PI / 2, () => { k.box(2.7, 1.3, 1.2, c, 0, .25, 0).box(.6, .8, 1.1, '#efece4', 1.6, .25, 0).box(1.7, .6, .08, '#33261d', -.2, .85, .6); P.awning(k, -.2, 1.5, .6, 1.9, c, .7); P.person(k, -.2, 1.4, undefined, 0); P.person(k, .6, 1.5, undefined, 0); k.text(t, .3, .05, '#fffaf0', -.1, .42, .61, { max: 2.4 }) })
   }
   late.add(k.build())
@@ -215,16 +217,18 @@ export function gateways() {
 }
 
 // ---------- traffic: every car keeps its distance and obeys the lights
+interface Car { l: Lane; p: number; v: number; max: number; i: number; x: number; z: number; k: number; a: number }
+interface Lane { ax: 'x' | 'z'; c: number; d: number; stops: number[][]; lo: number; hi: number; cars: Car[] }
 export function makeTraffic(n = 170) {
-  const r = rng(99), lanes = [], W = 3.1
+  const r = rng(99), lanes: Lane[] = [], W = 3.1
   const inter = [...NS.map(x => [x, W]), [0, 7]]
   for (const x of NS) if (Math.abs(x) < 150) for (const d of [-1, 1]) lanes.push({ ax: 'z', c: x - d * .82, d, stops: EW.map(z => [z, W]), lo: -145, hi: 135, cars: [] })
   for (const s of [-1, 1]) for (const o of [2.7, 5]) lanes.push({ ax: 'z', c: s * o, d: -s, stops: EW.filter(z => z > -15).map(z => [z, W]), lo: -15, hi: 135, cars: [] })
   for (const z of EW) if (Math.abs(z) < 130) for (const d of [-1, 1]) lanes.push({ ax: 'x', c: z + d * .82, d, stops: inter, lo: -150, hi: 150, cars: [] })
-  const total = lanes.reduce((a, l) => a + l.hi - l.lo, 0), cars = [], pickLane = () => { let q = r() * total; return lanes.find(l => (q -= l.hi - l.lo) <= 0) || lanes[0] }
-  for (let i = 0; i < n; i++) { const l = pickLane(), c = { l, p: 0, v: 0, max: 3.2 + r() * 1.6, i }; l.cars.push(c); cars.push(c) }
+  const total = lanes.reduce((a, l) => a + l.hi - l.lo, 0), cars: Car[] = [], pickLane = () => { let q = r() * total; return lanes.find(l => (q -= l.hi - l.lo) <= 0) || lanes[0] }
+  for (let i = 0; i < n; i++) { const l = pickLane(), c = { l, p: 0, v: 0, max: 3.2 + r() * 1.6, i } as Car; l.cars.push(c); cars.push(c) }
   lanes.forEach(l => l.cars.forEach((c, i) => { c.p = l.lo + (i + r() * .5) * (l.hi - l.lo) / l.cars.length }))
-  return { cars, step(dt, t, lands) {
+  return { cars, step(dt: number, t: number, lands: number[][]) {
     const ph = t % 16, green = { z: ph < 5.8, x: ph > 8 && ph < 13.8 }
     for (const l of lanes) for (const c of l.cars) {
       const len = l.hi - l.lo; let gap = 99
