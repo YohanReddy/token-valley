@@ -17,7 +17,7 @@ import { DEVS } from './hq3.ts'
 import { AOPass } from './ao.ts'
 import { plotOf, landOf, inSuper, taken } from './layout.ts'
 import { campus } from './yards.ts'
-import { history, dateAt, timeAt, money } from './history.ts'
+import { history, dateAt, timeAt, money, UNPRICED } from './history.ts'
 import { audio } from './audio.ts'
 import { hud } from './hud.ts'
 
@@ -239,9 +239,10 @@ function open(i: number) {
 }
 // the card and the hover label both follow the timeline
 const priced = (f: Firm) => { const d = dateAt(Math.max(T, f.t)); return `${f.past.rough(d) ? 'roughly ' : ''}${money(f.past.value(d))} in ${Math.floor(d)}` }
-function worth() { const f = firms[focus!]; $('worth').hidden = !f || f.id === 'yours'; if (!f) return; const n = f.land.owned(Math.max(0, f.u)); $('worth').textContent = `Worth ${priced(f)}, on ${n < .95 ? `${Math.max(5, Math.round(n * 20) * 5)}% of a block` : `${n.toFixed(1).replace('.0', '')} block${n >= 1.05 ? 's' : ''}`}` }
+function worth() { const f = firms[focus!]; $('worth').hidden = !f || f.id === 'yours'; if (!f) return; const n = f.land.owned(Math.max(0, f.u)); $('worth').textContent = `${UNPRICED.includes(f.id) ? 'Valuation never published. On' : `Worth ${priced(f)}, on`} ${n < .95 ? `${Math.max(5, Math.round(n * 20) * 5)}% of a block` : `${n.toFixed(1).replace('.0', '')} block${n >= 1.05 ? 's' : ''}`}` }
 const LEVELS = ['Pre-revenue. Pre-product. Pre-seed.', 'Seed round: $4M on a napkin.', 'Series A: $40M. You have a logo now.', 'Series B: $400M. You have a user now.', 'Series C: $3B. The user churned.', 'Series D: $12B. You are an infrastructure company.', 'Series E: $50B. You are a lab.', 'Series F: $200B. You are a utility.', 'Series G: $1T. Nobody remembers the product.']
-const funding = () => LEVELS[firms.at(-1)!.o.level!]
+const mine = firms.find(f => f.id === 'yours')!
+const funding = () => LEVELS[mine.o.level!]
 function act(i: number) {
   const f = firms[i], lv = f.o.level; f.act(); f.hop = 1; audio.pop(i)
   if (f.id === 'yours') { keep({ level: f.o.level }); $('status').textContent = lv === 8 ? 'Down round. Back to the garage. It was about the journey.' : funding() }
@@ -273,14 +274,14 @@ let clean = false
 function setClean(on: boolean) { if (on) close(); clean = on; document.body.classList.toggle('clean', on); $('show').hidden = !on; (on ? $('show') : $('hide')).focus({ preventScroll: true }) }
 $('hide').onclick = () => setClean(true); $('show').onclick = () => setClean(false)
 const DM = '1415181839241785349' // @yohannreddy's account number, which X's compose link needs
-function christen() { const n = $<HTMLInputElement>('startup').value.trim(); firms.at(-1)!.o.name!(n); $<HTMLAnchorElement>('dm').href = `https://x.com/messages/compose?recipient_id=${DM}&text=${encodeURIComponent(`Hi Yohan! I'd like to add ${n || 'my startup'} to Token Valley.\n\nWebsite: \nWhat it does: `)}`; return n }
+function christen() { const n = $<HTMLInputElement>('startup').value.trim(); mine.o.name!(n); $<HTMLAnchorElement>('dm').href = `https://x.com/messages/compose?recipient_id=${DM}&text=${encodeURIComponent(`Hi Yohan! I'd like to add ${n || 'my startup'} to Token Valley.\n\nWebsite: \nWhat it does: `)}`; return n }
 $<HTMLInputElement>('startup').oninput = () => { const n = christen(); $('name').textContent = n || 'Your startup'; keep({ name: n }) }
 addEventListener('keydown', e => { if (waiting || (e.target as HTMLElement).tagName === 'INPUT') return; if (e.key.toLowerCase() === 'h' && !e.metaKey && !e.ctrlKey && !e.altKey) return setClean(!clean); if (clean) { if (e.key === 'Escape') setClean(false); return } if (e.key === 'ArrowRight') visit(1); else if (e.key === 'ArrowLeft') visit(-1); else if (e.key === 'Escape') intro ? skip() : close(); else if ((e.key === 'Enter' || e.key === ' ') && focus !== null && e.target === canvas) { e.preventDefault(); act(focus) } })
 const props = hud(firms)
 // pick up where they left off
 if (Array.isArray(saved.found)) firms.forEach(f => { f.found = saved.found!.includes(f.id) })
 if (typeof saved.name === 'string') $<HTMLInputElement>('startup').value = saved.name.slice(0, 16)
-if (saved.level! > 0 && saved.level! <= 8) firms.at(-1)!.o.level = Math.floor(saved.level!)
+if (saved.level! > 0 && saved.level! <= 8) mine.o.level = Math.floor(saved.level!)
 christen(); setIntro(intro); props.found(firms.filter(f => f.found).length)
 
 const ray = new THREE.Raycaster(), m2 = new THREE.Vector2(), label = document.createElement('span'); label.hidden = true; $('labels').append(label)
@@ -377,7 +378,7 @@ function frame() {
   }
   acc += dt; const st = stopMotion ? 1 / 12 : TIERS[tier].sim; if (acc >= st) { simT += acc; sim(acc, simT); acc = 0; if (shade > 1 / TIERS[tier].hz - .004) { shade = 0; renderer.shadowMap.needsUpdate = true } } else look()
   if (night !== nightTo) night = calm ? nightTo : clamp(night + Math.sign(nightTo - night) * dt * 1.2); if (night !== nightWas) { nightWas = night; light() }
-  if (hover !== null && firms[hover].on && focus !== hover) { const f = firms[hover]; v3.copy(f.spot); v3.y += 2; v3.project(camera); label.hidden = false; label.textContent = f.id === 'yours' ? $<HTMLInputElement>('startup').value.trim() || f.name : `${f.name}, ${priced(f)}`; label.style.transform = `translate(${(v3.x * .5 + .5) * innerWidth}px,${(.5 - v3.y * .5) * innerHeight}px) translate(-50%,-100%)` } else label.hidden = true
+  if (hover !== null && firms[hover].on && focus !== hover) { const f = firms[hover]; v3.copy(f.spot); v3.y += 2; v3.project(camera); label.hidden = false; label.textContent = f.id === 'yours' ? $<HTMLInputElement>('startup').value.trim() || f.name : UNPRICED.includes(f.id) ? f.name : `${f.name}, ${priced(f)}`; label.style.transform = `translate(${(v3.x * .5 + .5) * innerWidth}px,${(.5 - v3.y * .5) * innerHeight}px) translate(-50%,-100%)` } else label.hidden = true
   composer.render()
 }
 // ---------- opening: compile and draw everything once behind the loading screen, then let people in

@@ -52,8 +52,10 @@ const blocks = (v: number) => run(LAND, Math.log(v), 0, 1)
 
 // nobody outside has ever put a price on these
 const GUESS = ['midjourney', 'yc', 'resend']
+// no figure exists at all, so the cards say so instead of printing one
+export const UNPRICED = ['intellina', 'orchea', 'aireadyschool', 'learnia']
 export function history(id: string, born: number, now: number, plot: number): Past {
-  const known = (H[id] || []).filter(e => e[0] > born), h = [[born, .01, 1], ...known, [NOW, now, GUESS.includes(id) ? 1 : 0]].map(([d, v, g]) => [d, Math.log(v), g]).filter((e, i, a) => i === a.length - 1 || e[0] < NOW - .005)
+  const known = (H[id] || []).filter(e => e[0] > born), h = [[born, .01, 1], ...known, [NOW, now, GUESS.includes(id) || UNPRICED.includes(id) ? 1 : 0]].map(([d, v, g]) => [d, Math.log(v), g]).filter((e, i, a) => i === a.length - 1 || e[0] < NOW - .005)
   const value = (d: number) => Math.exp(run(h, d, 0, 1)), cap = (v: number) => Math.min(plot, blocks(v)), peak = Math.max(...h.map(e => cap(Math.exp(e[1]))))
   // campuses count whole blocks; smaller companies fill a share of the one lot they have
   return { value, land: d => plot >= 2 ? cap(value(d)) : cap(value(d)) / peak, rough: d => { const i = h.findIndex(e => e[0] >= d); return !!(h[i < 0 ? h.length - 1 : i][2] || h[Math.max(0, i - 1)][2]) } }

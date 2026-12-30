@@ -117,6 +117,42 @@ function polymarket(ctx: Ctx): Building {
   return { group: g, tick(dt, t) { const e = v.step(dt); if (t > nx) { nx = t + (e ? .12 : 1.6); const q = clamp(p + (Math.random() - .5) * (e ? 40 : 5), 2, 97); const up = q >= p; p = q; s.userData.set(`${Math.round(p)}% ${up ? '▲' : '▼'}`, { fg: up ? '#35e07a' : '#ff5a4a' }) } }, act() { v.go(); ctx.ring(); ctx.burst(g, 0, 6, 2, 30, ['#35e07a', '#ff5a4a', '#ffffff']) } }
 }
 
+// ---------- Intellina Row: the parent company and its three brands, side by side
+function intellina(ctx: Ctx): Building {
+  const R = '#f03b1f', g = base(401, k => { k.mass(rect(9.2, 5.6, 0, -.9), 0, 3.6, { floors: 3, style: 'grid', c: '#f7f4f0', glass: '#c3b8ae', bay: 1.15, roof: '#ddd6cd' }); k.mass(rect(4, 3.6, -2.2, -1.7), 3.6, 3.2, { floors: 3, style: 'fins', fins: [R], c: '#f7f4f0', glass: '#e8b9a8', bay: .6, roof: '#ddd6cd' }); crown(k, null, '@intellina-text', 6.4, 1.3, '#ffffff', '#0a0a0a', 0, 3.6, 1.5); P.door(k, 0, 1.95, 1.8, 1.3, '#f7f4f0', 0)
+    // the mast that holds the nursery mobile
+    k.cyl(.09, .12, 5.4, '#0a0a0a', 2.3, 3.6, -1.6).ball(.2, R, 2.3, 9.05, -1.6) })
+  // one toy per brand, hung from a turning bar
+  const kids: [logo: string, bg: string, fg: string][] = [['orchea', '#0a0a0a', '#ffffff'], ['aireadyschool', '#ffffff', '#e01e66'], ['learnia', '#ee2a7b', '#ffffff']]
+  const mob = sub(g, k => { for (let i = 0; i < 3; i++) { const a = i * TAU / 3; k.rod([0, 0, 0], [Math.cos(a) * 1.9, 0, Math.sin(a) * 1.9], .05, '#0a0a0a') } }, 2.3, 8.7, -1.6), v = kick(3.4)
+  const toys = kids.map(([n, bg, fg], i) => { const a = i * TAU / 3; return sub(mob, k => { k.rod([0, 0, 0], [0, -.9, 0], .025, '#0a0a0a').box(1.3, 1.3, .24, bg, 0, -2.2, 0); for (const s of [0, 1]) k.at(0, 0, 0, s * Math.PI, () => k.logo(n, .86, .06, fg, 0, -1.98, .12)) }, Math.cos(a) * 1.9, 0, Math.sin(a) * 1.9) })
+  return { group: g, tick(dt, t) { const e = v.step(dt), a = mob.rotation.y += dt * (.35 + e * 5); toys.forEach((m, i) => { m.rotation.y = -a; m.rotation.z = Math.sin(t * 1.4 + i * 2) * (.05 + e * .3) }) }, act() { v.go(); ctx.ring(); ctx.burst(g, 2.3, 7, -1.6, 28, [R, '#ee2a7b', '#ffc94f', '#0a0a0a']) } }
+}
+function orchea(ctx: Ctx): Building {
+  const S = '#8fb8e6', g = base(402, k => { k.mass(round(9.2, 5.6, .8, 0, -.9), 0, 3.4, { floors: 3, c: '#15171b', glass: S, bay: 1, mull: '#0a0a0a', slab: .14, roof: '#2a2d33' }); crown(k, 'orchea', 'Orchea', 5.4, 1.25, '#0a0a0a', '#ffffff', -1.5, 3.5, 1.5); P.door(k, 0, 1.95, 1.8, 1.3, '#15171b', 0); k.box(1.6, .5, 1, '#15171b', 2.7, 3.4, -1.6) })
+  // the twelve-bar mark on the roof, lighting up like the hours of a clock
+  const ring = put(g, new THREE.Group(), 2.7, 6, -1.6), bars = [...Array(12)].map((_, i) => { const a = -i * TAU / 12, at = (c: Paint, glow: boolean) => sub(ring, k => k.box(.4, .78, .34, c, 0, 1.2, 0, { to: glow && 'glow' })), m = [at('#3a4048', false), at('#ffffff', true)]; m.forEach(q => q.rotation.z = a); return m })
+  const s = put(g, sign('Brief: 08:00', 4, .8, { bg: '#0a0a0a', fg: '#ffffff' }), -.8, .5, 3.2), A = ['Brief: 08:00', '3 things today', 'You promised Dana', 'Go home']; let n = 0; const v = kick(2.4)
+  return { group: g, tick(dt, t) { const e = v.step(dt), lit = e ? (1 - e) * 26 % 13 : t * 1.5 % 14; bars.forEach(([off, on], i) => { on.visible = i < lit; off.visible = !on.visible }) }, act() { v.go(); s.userData.set(A[++n % 4]); ctx.ring(); ctx.burst(g, 2.7, 6, -1, 22, ['#ffffff', S, '#0a0a0a']) } }
+}
+function aireadyschool(ctx: Ctx): Building {
+  const R = '#e01e66', Y = '#ffc94f', g = base(403, k => { k.mass(rect(9.2, 5.4, 0, -1), 0, 3, { floors: 2, style: 'punch', wall: 'brick', c: '#d9577f', trim: '#fff6ee', bay: 1.15, band: 1, roof: '#e6d3c8' })
+    k.box(4.3, 2.1, .22, '#ffffff', -2, 3.4, 1.4); for (const s of [-1, 1]) k.box(.12, .5, .12, '#4b5058', -2 + s * 1.6, 3, 1.3); k.logo('aireadyschool-text', 1.6, .08, null, -2, 3.65, 1.52, { max: 3.9 }); P.door(k, 0, 1.75, 2, 1.4, '#fff6ee', 0)
+    // the bell tower
+    k.mass(rect(2, 2, 2.6, -1), 3, 1.5, { style: 'blank', wall: 'brick', c: '#d9577f', trim: '#fff6ee' }); for (const a of [-.85, .85]) for (const b of [-.85, .85]) k.box(.2, 1.5, .2, '#fff6ee', 2.6 + a, 4.5, -1 + b); k.cyl(0, 1.6, 1.2, R, 2.6, 6, -1, { seg: 4, ry: Math.PI / 4 }) })
+  const bell = sub(g, k => k.cyl(.12, .46, .7, Y, 0, -.85, 0, { seg: 14, t: 'metal' }).ball(.13, '#8a5a34', 0, -.9, 0), 2.6, 5.95, -1), star = sub(g, k => k.logo('aireadyschool', 1.9, .3, R, 0, -.2, -.15), 2.6, 7.4, -1), v = kick(3)
+  return { group: g, tick(dt, t) { const e = v.step(dt); bell.rotation.z = Math.sin(t * 9) * e * .9; star.rotation.y = Math.sin(t * .8) * .5 + e * TAU; star.scale.setScalar(1 + Math.sin(t * 3) * .05 + e * .25) }, act() { v.go(); ctx.ring(); ctx.burst(g, 2.6, 7.6, -1, 30, [R, Y, '#ffffff']) } }
+}
+function learnia(ctx: Ctx): Building {
+  const R = '#ee2a7b', O = '#ff6048', g = base(404, k => { k.mass(round(9.2, 5.6, 1.6, 0, -.9), 0, 3.2, { floors: 3, style: 'ribbon', wall: 'plain', c: '#fff4f2', glass: '#f3a9bd', bay: 1, trim: O, roof: '#f6dcd8' }); k.box(5, 1.5, .22, '#ffffff', -1.5, 3.6, 1.4); for (const s of [-1, 1]) k.box(.12, .6, .12, '#4b5058', -1.5 + s * 1.8, 3.1, 1.3); k.logo('learnia-text', 1, .08, null, -1.5, 3.85, 1.52, { max: 4.3 }); P.door(k, 0, 1.95, 1.8, 1.3, '#fff4f2', 0) })
+  // the ring from the logo, coral running into pink
+  const c0 = new THREE.Color(O), c1 = new THREE.Color(R), ring = sub(g, k => { for (let i = 0; i < 16; i++) k.tor(1.3, .36, c0.clone().lerp(c1, (1 - Math.cos((i + .5) * TAU / 16 + Math.PI)) / 2), 0, 0, 0, { arc: TAU / 16 + .02, seg: 3, rz: i * TAU / 16 }) }, 2.8, 5, -1.6)
+  // a row of lessons with one missing. Click and it drops in
+  sub(g, k => { for (let i = 0; i < 5; i++) if (i !== 3) k.box(.9, .9, .9, ['#ffc94f', '#ff8a5c', '#f2577e', '', '#b04a9a'][i], -2.2 + i * .98, .05, 3.3) })
+  const gap = sub(g, k => k.box(.9, .9, .9, R, 0, 0, 0)), v = kick(4)
+  return { group: g, tick(dt, t) { const e = v.step(dt), q = 1 - e; ring.rotation.z = t * .5 + e * 8; ring.position.y = 5 + Math.sin(t * 1.6) * .1; gap.visible = e > 0; gap.position.set(.74, .05 + (1 - ease(clamp(q * 4))) * 5, 3.3) }, act() { v.go(); ctx.ring(); ctx.burst(g, 0, 2, 3.3, 26, [O, R, '#ffc94f']) } }
+}
+
 const c = (id: string, name: string, year: number, make: Company['make'], h: number, line: string, verb: string, status: string): Company => ({ id, name, year, make, h, line, verb, status })
 export const DEVS = [
   c('sentry', 'Sentry', 2008.5, sentry, 9, 'A watchtower for your mistakes. It has seen all of them, twice.', 'Throw an error', 'Private. Valued at over $3B, May 2022.'),
@@ -135,7 +171,11 @@ export const DEVS = [
   c('mintlify', 'Mintlify', 2022.1, mintlify, 7, 'The docs write themselves now. Most of the readers are software too.', 'Update the docs', 'Private. Valued at $500M, April 2026.'),
   c('together', 'Together AI', 2022.5, together, 7, 'Open models, shared warmly. The GPUs are also shared warmly.', 'Come together', 'Private. Valued at $8.3B, July 2026.'),
   c('fireworks', 'Fireworks AI', 2022.6, fireworks, 8, 'Every token is a small celebration. So is every invoice.', 'Light the fuse', 'Private. Valued at $17.5B, July 2026. Reported to be raising higher.'),
+  c('aireadyschool', 'AI Ready School', 2023.5, aireadyschool, 8, 'The bell rings and nobody gets up. For once the homework is asking the questions.', 'Ring the bell', 'Private. A division of Intellina, making K-12 schools AI ready.'),
   c('langchain', 'LangChain', 2023.2, langchain, 6, 'Several small buildings, chained together. One link is always a bit loose.', 'Pull the chain', 'Private. Valued at $3B, November 2026.'),
   c('resend', 'Resend', 2023.4, resend, 5, 'Email, but for people who had sworn off email.', 'Fire a newsletter', 'Private. Valuation never published.'),
+  c('learnia', 'Learnia', 2025.5, learnia, 7, 'It finds the gap in what you know, then waits politely until you fill it.', 'Fill the gap', 'Private. AI Ready School’s learning platform for K-12.'),
+  c('intellina', 'Intellina', 2026.1, intellina, 9, 'The parent company. All three children moved in next door.', 'Spin the mobile', 'Private. Machine Intelligence for Human Growth.'),
+  c('orchea', 'Orchea', 2026.2, orchea, 8, 'It has read every meeting, so you can walk in already knowing.', 'Get the brief', 'Private and invite-only. An AI work assistant from Intellina.'),
   c('bolt', 'Bolt', 2024.4, bolt, 6, 'Built in thirty seconds. The door is in the next prompt.', 'Rebuild it', 'Private. Reported at $700M, 2025.'),
 ]

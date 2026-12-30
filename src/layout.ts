@@ -1,6 +1,6 @@
 // Who sits where, and how big. Land area follows company value, so the map is also a chart.
 // value: approximate $bn, December 2026 (market cap if public, last reported valuation if private).
-// Dated history and sources are in history.js. midjourney, yc and resend are guesses (none has a published price); github uses its 2018 sale price; yours is a joke.
+// Dated history and sources are in history.js. midjourney, yc and resend are guesses (none has a published price); intellina and its three brands are placeholders that only set the size of the lot, and are never shown as a price; github uses its 2018 sale price; yours is a joke.
 // plot: 4 = two-by-two blocks, 2 = two blocks deep, 1 = one block, .5 = half a block shared with a neighbour
 import type { District, Land, Plot, PlotSize } from './types.ts'
 
@@ -15,6 +15,7 @@ const L: Record<string, number[]> = {
   gitlab: [8.8, .5, -60.1, 70], neon: [1, .5, -11.9, 90], postman: [5.6, .5, -20.1, 90], notion: [11, .5, -31.9, 90], linear: [2.5, .5, -40.1, 90], docker: [2.1, .5, -51.9, 90], sentry: [3, .5, -60.1, 90],
   langchain: [3, .5, -71.9, 90], warp: [.29, .5, -80.1, 90], bolt: [.7, .5, -91.9, 90], resend: [.1, .5, -100.1, 90],
   polymarket: [21, 1, 96, -10], fireworks: [17.5, .5, 51.9, 70], baseten: [30, .5, 60.1, 70], together: [8.3, .5, 71.9, 70],
+  intellina: [.1, .5, 31.9, 90], orchea: [.1, .5, 40.1, 90], aireadyschool: [.1, .5, 51.9, 90], learnia: [.1, .5, 60.1, 90],
   yours: [.01, 1, 16, 30],
 }
 // Districts: who owns, rivals or supplies whom decides who lives next door. `signs` are gateways over the street.
@@ -31,6 +32,7 @@ export const DISTRICTS: District[] = [
   { name: 'Enterprise Park', sub: 'Contact sales to enter', tint: '#dcb98c', ids: ['amazon', 'palantir', 'databricks', 'stripe', 'harvey', 'sierra'], signs: [[-66, -33]] },
   { name: 'Startup Corner', sub: 'Rent due Friday', tint: '#f4a259', ids: ['yours', 'yc', 'mintlify'], signs: [[26, 47]] },
   { name: 'Inference Row', sub: 'Tokens while you wait', tint: '#c3a0f0', ids: ['fireworks', 'baseten', 'together'], signs: [[66, 65]] },
+  { name: 'Intellina Row', sub: 'Human first, AI next door', tint: '#f03b1f', ids: ['intellina', 'orchea', 'aireadyschool', 'learnia'], signs: [[26, 85]] },
   { name: 'Out of Town', sub: 'Still in the group chat', tint: '#e6dfcb', ids: ['mistral', 'deepseek', 'polymarket'], signs: [[-106, -6], [106, 34]] },
 ]
 export const plotOf = (id: string): Plot => {
